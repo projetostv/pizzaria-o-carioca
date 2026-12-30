@@ -372,7 +372,7 @@ function montarHero() {
   $("#hero-info").innerHTML =
     "<li>🕐 " + esc(LOJA.horarioTexto) + "</li>" +
     "<li>📍 " + esc(LOJA.endereco) + "</li>" +
-    (LOJA.instagram ? '<li><a href="' + esc(LOJA.instagramUrl) + '" target="_blank" rel="noopener">' + esc(LOJA.instagram) + "</a></li>" : "");
+    (LOJA.instagram ? '<li><a href="' + esc(instagramLink()) + '" target="_blank" rel="noopener">' + esc(LOJA.instagram) + "</a></li>" : "");
   if (LOJA.demo) {
     $("#selo-demo").hidden = false;
     document.body.classList.add("com-demo");
@@ -381,7 +381,7 @@ function montarHero() {
     "<p><strong>" + esc(LOJA.nome) + "</strong></p>" +
     "<p>" + esc(LOJA.endereco) + "</p>" +
     "<p>" + esc(LOJA.horarioTexto) + " • WhatsApp " + esc(LOJA.whatsappTexto) + "</p>" +
-    (LOJA.instagram ? '<p><a href="' + esc(LOJA.instagramUrl) + '" target="_blank" rel="noopener">' + esc(LOJA.instagram) + "</a></p>" : "") +
+    (LOJA.instagram ? '<p><a href="' + esc(instagramLink()) + '" target="_blank" rel="noopener">' + esc(LOJA.instagram) + "</a></p>" : "") +
     '<p><button type="button" class="rodape-mais-info" data-mais-info><svg class="icone-solido" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.2 8h2.4v7h-2.4v-7zm1.2-4.2a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/></svg> Mais informações</button></p>' +
     '<p class="credito">' + esc(LOJA.creditoModelo || "") + "</p>";
 }

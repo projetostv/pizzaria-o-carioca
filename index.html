@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cardápio Digital</title>
+<meta name="description" content="Cardápio digital — monte seu pedido e envie pelo WhatsApp.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css?v=3">
+</head>
+<body>
+
+<div id="selo-demo" class="selo-demo" hidden>Demonstração — pedidos de teste</div>
+
+<header class="hero">
+  <div class="hero-foto" id="hero-foto"></div>
+  <div class="hero-veu"></div>
+  <div class="hero-conteudo">
+    <img class="hero-logo" id="hero-logo" alt="">
+    <h1 class="hero-nome" id="hero-nome"></h1>
+    <p class="hero-slogan" id="hero-slogan"></p>
+    <div class="hero-status" id="hero-status"></div>
+    <ul class="hero-info" id="hero-info"></ul>
+  </div>
+</header>
+
+<div class="barra-busca">
+  <label class="busca">
+    <span aria-hidden="true">⌕</span>
+    <input id="busca" type="search" placeholder="Buscar no cardápio..." autocomplete="off">
+  </label>
+  <nav class="chips" id="chips" aria-label="Categorias"></nav>
+</div>
+
+<main id="cardapio" class="cardapio"></main>
+<p id="sem-resultado" class="sem-resultado" hidden>Nenhum item encontrado com esse nome.</p>
+
+<footer class="rodape" id="rodape"></footer>
+
+<nav class="barra-inferior">
+  <button type="button" class="bi-botao" id="bi-cardapio"><span>🍽</span>Cardápio</button>
+  <button type="button" class="bi-botao" id="bi-pedidos"><span>🧾</span>Meus pedidos</button>
+  <button type="button" class="bi-botao bi-carrinho" id="bi-carrinho">
+    <span>🛒</span>Carrinho
+    <em class="bi-total" id="bi-total" hidden></em>
+  </button>
+</nav>
+
+<div class="veu" id="veu-montador" hidden>
+  <section class="folha" role="dialog" aria-modal="true" aria-label="Montar item">
+    <button type="button" class="fechar" data-fechar="veu-montador" aria-label="Fechar">×</button>
+    <div id="montador-conteudo"></div>
+  </section>
+</div>
+
+<div class="veu" id="veu-carrinho" hidden>
+  <section class="folha" role="dialog" aria-modal="true" aria-label="Carrinho">
+    <button type="button" class="fechar" data-fechar="veu-carrinho" aria-label="Fechar">×</button>
+    <h2 class="folha-titulo">Seu pedido</h2>
+    <div id="carrinho-conteudo"></div>
+  </section>
+</div>
+
+<div class="veu" id="veu-checkout" hidden>
+  <section class="folha" role="dialog" aria-modal="true" aria-label="Finalizar pedido">
+    <button type="button" class="fechar" data-fechar="veu-checkout" aria-label="Fechar">×</button>
+    <h2 class="folha-titulo">Finalizar pedido</h2>
+    <div id="checkout-conteudo"></div>
+  </section>
+</div>
+
+<div class="veu" id="veu-pedidos" hidden>
+  <section class="folha" role="dialog" aria-modal="true" aria-label="Meus pedidos">
+    <button type="button" class="fechar" data-fechar="veu-pedidos" aria-label="Fechar">×</button>
+    <h2 class="folha-titulo">Meus pedidos</h2>
+    <div id="pedidos-conteudo"></div>
+  </section>
+</div>
+
+<div class="aviso" id="aviso" role="status" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config-banco.js?v=3"></script>
+<script src="js/loja.js?v=3"></script>
+<script src="js/banco.js?v=3"></script>
+<script src="js/main.js?v=3"></script>
+</body>
+</html>

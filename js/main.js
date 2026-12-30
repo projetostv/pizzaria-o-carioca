@@ -1,0 +1,837 @@
+/* ============================================================
+   MODELO DE PEDIDOS — motor do site (NÃO muda de loja pra loja)
+   Todos os dados da loja vêm de js/loja.js (constante LOJA).
+   ============================================================ */
+"use strict";
+
+/* ---------- utilidades ---------- */
+const $ = (s, el) => (el || document).querySelector(s);
+const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
+const moeda = v => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const semAcento = t => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/* número que recebe os pedidos: demo = Tony, produção = loja */
+const whatsappPedidos = () => LOJA.demo ? LOJA.demoWhatsapp : LOJA.whatsapp;
+
+/* preço de item montável: 1 sabor = preço dele; 2 = média */
+function precoMontavel(sabores) {
+  if (!sabores.length) return 0;
+  const soma = sabores.reduce((s, i) => s + i.preco, 0);
+  return Math.round((soma / sabores.length) * 100) / 100;
+}
+
+/* ---------- grupos de opções (qualquer loja com cardápio) ----------
+   Um item (ou o montador de uma categoria) pode ter `opcoes`: lista
+   de grupos configuráveis no js/loja.js. Cada grupo:
+     { id, nome, tipo: "unica" | "multipla", obrigatoria, minimo,
+       maximo, opcoes: [{ id, nome, preco?, acrescimo?, padrao? }] }
+   - "unica": escolhe 1 (tamanho, ponto da carne, molho...).
+   - "multipla": escolhe de `minimo` até `maximo` (adicionais,
+     acompanhamentos, "escolha até 3"...).
+   - opcao.preco    = preço TOTAL do item com aquela escolha
+                      (substitui o preço base; ex.: tamanho).
+   - opcao.acrescimo = valor somado ao preço (ex.: adicional).
+   - opcao.padrao: true = já vem marcada ao abrir o item.
+   Preço final = base/tamanho + acréscimos das opções escolhidas. */
+function gruposDeOpcoes(fonte) {
+  return (fonte && Array.isArray(fonte.opcoes)) ? fonte.opcoes : [];
+}
+function minimoGrupo(grupo) {
+  if (grupo.tipo === "unica") return grupo.obrigatoria ? 1 : 0;
+  if (typeof grupo.minimo === "number") return grupo.minimo;
+  return grupo.obrigatoria ? 1 : 0;
+}
+function maximoGrupo(grupo) {
+  if (grupo.tipo === "unica") return 1;
+  if (typeof grupo.maximo === "number") return grupo.maximo;
+  return (grupo.opcoes || []).length;
+}
+function selecoesPadrao(grupos) {
+  const selecoes = {};
+  grupos.forEach(grupo => {
+    selecoes[grupo.id] = (grupo.opcoes || [])
+      .filter(op => op.padrao).map(op => op.id)
+      .slice(0, maximoGrupo(grupo));
+  });
+  return selecoes;
+}
+/* selecoes = { grupoId: [opcaoId, ...] }
+   Retorna { preco, valido, faltando: [nome do grupo], detalhe } */
+function calcularPrecoComOpcoes(precoBase, grupos, selecoes) {
+  let preco = precoBase || 0;
+  const faltando = [];
+  const partesDetalhe = [];
+  (grupos || []).forEach(grupo => {
+    const escolhidas = ((selecoes || {})[grupo.id] || [])
+      .map(id => (grupo.opcoes || []).find(op => op.id === id))
+      .filter(Boolean);
+    if (escolhidas.length < minimoGrupo(grupo) ||
+        escolhidas.length > maximoGrupo(grupo)) {
+      faltando.push(grupo.nome);
+    }
+    escolhidas.forEach(op => {
+      if (typeof op.preco === "number") preco = op.preco;
+      if (typeof op.acrescimo === "number") preco += op.acrescimo;
+    });
+    if (escolhidas.length) {
+      partesDetalhe.push(grupo.nome + ": " +
+        escolhidas.map(op => op.nome).join(", "));
+    }
+  });
+  return {
+    preco: Math.round(preco * 100) / 100,
+    valido: faltando.length === 0,
+    faltando,
+    detalhe: partesDetalhe.join(" • ")
+  };
+}
+function regraGrupoTexto(grupo) {
+  const min = minimoGrupo(grupo), max = maximoGrupo(grupo);
+  if (grupo.tipo === "unica")
+    return min ? "Escolha 1 • obrigatório" : "Escolha 1 • opcional";
+  if (min === max) return "Escolha " + max + " • obrigatório";
+  if (min > 0) return "Escolha de " + min + " a " + max;
+  return "Escolha até " + max + " • opcional";
+}
+function precoOpcaoTexto(op) {
+  if (typeof op.preco === "number") return moeda(op.preco);
+  if (typeof op.acrescimo === "number" && op.acrescimo > 0)
+    return "+ " + moeda(op.acrescimo);
+  return "Grátis";
+}
+/* menor preço possível do item (pro "a partir de" no cardápio) */
+function precoMinimoItem(item) {
+  let menor = item.preco;
+  gruposDeOpcoes(item).forEach(grupo => {
+    if (grupo.tipo !== "unica") return;
+    (grupo.opcoes || []).forEach(op => {
+      if (typeof op.preco === "number" && op.preco < menor) menor = op.preco;
+    });
+  });
+  return menor;
+}
+
+/* ---------- estado ---------- */
+let carrinho = []; // {chave, nome, detalhe, obs, foto, precoUnit, qtd}
+/* a loja pode vir do banco/demo (js/banco.js): a chave usa o slug atual */
+const chavePedidos = () => "modelo-pedidos:" + LOJA.slug;
+const chaveContador = () => chavePedidos() + ":contador";
+
+function lerPedidos() {
+  try { return JSON.parse(localStorage.getItem(chavePedidos())) || []; }
+  catch (e) { return []; }
+}
+function salvarPedido(pedido) {
+  const pedidos = lerPedidos();
+  pedidos.unshift(pedido);
+  localStorage.setItem(chavePedidos(), JSON.stringify(pedidos));
+}
+function proximoNumero() {
+  const n = (parseInt(localStorage.getItem(chaveContador()), 10) || 0) + 1;
+  localStorage.setItem(chaveContador(), String(n));
+  return n;
+}
+
+/* ---------- visual da loja ---------- */
+function aplicarCores() {
+  const r = document.documentElement.style;
+  const c = LOJA.cores || {};
+  if (c.fundo) r.setProperty("--fundo", c.fundo);
+  if (c.superficie) r.setProperty("--superficie", c.superficie);
+  if (c.primaria) r.setProperty("--primaria", c.primaria);
+  if (c.secundaria) r.setProperty("--secundaria", c.secundaria);
+  if (c.creme) r.setProperty("--creme", c.creme);
+  if (c.textoSuave) r.setProperty("--texto-suave", c.textoSuave);
+}
+
+function lojaAbertaAgora() {
+  if (LOJA.fechadaManual) return false;
+  const agora = new Date();
+  if (Array.isArray(LOJA.horarios) && LOJA.horarios.length) {
+    const hoje = LOJA.horarios.find(h => h.dia === agora.getDay());
+    if (!hoje || hoje.fechado || !hoje.abre || !hoje.fecha) return false;
+    const minutos = agora.getHours() * 60 + agora.getMinutes();
+    const paraMin = t => { const [h, m] = String(t).split(":").map(Number); return h * 60 + (m || 0); };
+    const abre = paraMin(hoje.abre), fecha = paraMin(hoje.fecha);
+    return fecha > abre
+      ? minutos >= abre && minutos < fecha
+      : minutos >= abre || minutos < fecha; // fecha depois da meia-noite
+  }
+  return LOJA.diasAbertos.includes(agora.getDay()) &&
+    agora.getHours() >= LOJA.horaAbre && agora.getHours() < LOJA.horaFecha;
+}
+/* loja pausada pelo dono no painel: mostra o cardápio, não aceita pedido */
+function pedidosPausados() { return !!LOJA.fechadaManual; }
+
+function montarHero() {
+  document.title = LOJA.nome + " — Cardápio";
+  if (LOJA.fotoCapa)
+    $("#hero-foto").style.backgroundImage = "url('" + LOJA.fotoCapa + "')";
+  const logo = $("#hero-logo");
+  if (LOJA.logo) { logo.src = LOJA.logo; logo.alt = "Logo " + LOJA.nome; }
+  else logo.hidden = true;
+  $("#hero-nome").textContent = LOJA.nome;
+  $("#hero-slogan").textContent = LOJA.slogan || "";
+  const aberta = lojaAbertaAgora();
+  $("#hero-status").innerHTML =
+    '<span class="pilula' + (aberta ? "" : " fechado") + '"><span class="ponto"></span>' +
+    (aberta ? "Aberto agora" : LOJA.fechadaManual ? "Pedidos pausados" : "Fechado no momento") + "</span>" +
+    '<span class="pilula">Pedido mínimo ' + moeda(LOJA.pedidoMinimo) + "</span>" +
+    (LOJA.tempoEntregaTexto ? '<span class="pilula">🛵 ' + esc(LOJA.tempoEntregaTexto) + "</span>" : "");
+  $("#hero-info").innerHTML =
+    "<li>🕐 " + esc(LOJA.horarioTexto) + "</li>" +
+    "<li>📍 " + esc(LOJA.endereco) + "</li>" +
+    (LOJA.instagram ? '<li><a href="' + esc(LOJA.instagramUrl) + '" target="_blank" rel="noopener">' + esc(LOJA.instagram) + "</a></li>" : "");
+  if (LOJA.demo) {
+    $("#selo-demo").hidden = false;
+    document.body.classList.add("com-demo");
+  }
+  $("#rodape").innerHTML =
+    "<p><strong>" + esc(LOJA.nome) + "</strong></p>" +
+    "<p>" + esc(LOJA.endereco) + "</p>" +
+    "<p>" + esc(LOJA.horarioTexto) + " • WhatsApp " + esc(LOJA.whatsappTexto) + "</p>" +
+    (LOJA.instagram ? '<p><a href="' + esc(LOJA.instagramUrl) + '" target="_blank" rel="noopener">' + esc(LOJA.instagram) + "</a></p>" : "") +
+    '<p class="credito">' + esc(LOJA.creditoModelo || "") + "</p>";
+}
+
+/* ---------- cardápio ---------- */
+function fotoOuInicial(item, classe) {
+  if (item.foto) return '<img class="' + classe + '" src="' + esc(item.foto) + '" alt="' + esc(item.nome) + '" loading="lazy">';
+  const inicial = esc((item.nome || "?").trim().charAt(0).toUpperCase());
+  return '<div class="' + (classe === "cartao-foto" ? "cartao-semfoto" : "semfoto") + '" aria-hidden="true">' + inicial + "</div>";
+}
+
+function cartaoItem(cat, item) {
+  const montavel = cat.tipo === "montavel";
+  const comOpcoes = gruposDeOpcoes(item).length > 0;
+  const preco = (montavel || comOpcoes)
+    ? "<small>a partir de</small> " + moeda(precoMinimoItem(item))
+    : moeda(item.preco);
+  const desc = montavel
+    ? esc(cat.montador.nomeItem) + " • " + esc(cat.montador.detalhe)
+    : esc(item.descricao || (comOpcoes ? "Monte do seu jeito" : cat.nome));
+  return '<button type="button" class="cartao" data-cat="' + esc(cat.id) + '" data-item="' + esc(item.id) + '">' +
+    fotoOuInicial(item, "cartao-foto") +
+    '<span class="cartao-corpo"><span class="cartao-nome">' + esc(item.nome) + "</span>" +
+    '<span class="cartao-desc">' + desc + "</span>" +
+    '<span class="cartao-rodape"><span class="preco">' + preco + '</span><span class="mais">+</span></span>' +
+    "</span></button>";
+}
+
+function montarCardapio() {
+  const destaques = [];
+  LOJA.categorias.forEach(cat => cat.itens.forEach(item => {
+    if (item.destaque && !item.pausado) destaques.push({ cat, item });
+  }));
+  let html = "";
+  if (destaques.length) {
+    html += '<section class="secao" id="secao-destaques" data-secao="destaques">' +
+      '<h2 class="secao-titulo">Destaques</h2>' +
+      '<p class="secao-desc">Os queridinhos da casa</p><div class="grade">' +
+      destaques.map(d => cartaoItem(d.cat, d.item)).join("") + "</div></section>";
+  }
+  LOJA.categorias.forEach(cat => {
+    const itensVisiveis = cat.itens.filter(i => !i.pausado);
+    if (!itensVisiveis.length) return;
+    const desc = cat.descricao || (cat.tipo === "montavel"
+      ? esc(cat.montador.nomeItem) + " • " + esc(cat.montador.detalhe) + " • meio a meio pela média"
+      : "");
+    html += '<section class="secao" id="secao-' + esc(cat.id) + '" data-secao="' + esc(cat.id) + '">' +
+      '<h2 class="secao-titulo">' + esc(cat.nome) + "</h2>" +
+      (desc ? '<p class="secao-desc">' + desc + "</p>" : "") +
+      '<div class="grade">' + itensVisiveis.map(i => cartaoItem(cat, i)).join("") + "</div></section>";
+  });
+  $("#cardapio").innerHTML = html;
+
+  const chips = [{ id: "destaques", nome: "Destaques" }]
+    .concat(LOJA.categorias
+      .filter(c => c.itens.some(i => !i.pausado))
+      .map(c => ({ id: c.id, nome: c.nome })));
+  $("#chips").innerHTML = chips.map((c, i) =>
+    '<button type="button" class="chip' + (i === 0 ? " ativo" : "") + '" data-chip="' + esc(c.id) + '">' + esc(c.nome) + "</button>"
+  ).join("");
+}
+
+function ligarCardapio() {
+  $("#cardapio").addEventListener("click", e => {
+    const btn = e.target.closest("[data-item]");
+    if (!btn) return;
+    if (pedidosPausados()) {
+      avisar("A loja pausou os pedidos no momento.");
+      return;
+    }
+    const cat = LOJA.categorias.find(c => c.id === btn.dataset.cat);
+    const item = cat.itens.find(i => i.id === btn.dataset.item);
+    if (cat.tipo === "montavel") abrirMontador(cat, item);
+    else if (gruposDeOpcoes(item).length) abrirConfigurador(cat, item);
+    else adicionarSimples(cat, item);
+  });
+  $("#chips").addEventListener("click", e => {
+    const chip = e.target.closest("[data-chip]");
+    if (!chip) return;
+    $$(".chip").forEach(c => c.classList.toggle("ativo", c === chip));
+    const alvo = $("#secao-" + chip.dataset.chip);
+    if (alvo) alvo.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  $("#busca").addEventListener("input", e => {
+    const termo = semAcento(e.target.value.trim());
+    let visiveis = 0;
+    $$(".secao").forEach(secao => {
+      let algum = false;
+      $$(".cartao", secao).forEach(cartao => {
+        const nome = semAcento($(".cartao-nome", cartao).textContent);
+        const mostra = !termo || nome.includes(termo);
+        cartao.style.display = mostra ? "" : "none";
+        if (mostra) { algum = true; visiveis++; }
+      });
+      secao.style.display = algum ? "" : "none";
+    });
+    $("#sem-resultado").hidden = visiveis > 0;
+  });
+}
+
+/* ---------- folhas (modais) ---------- */
+function abrirFolha(id) { $("#" + id).hidden = false; document.body.style.overflow = "hidden"; }
+function fecharFolha(id) { $("#" + id).hidden = true; document.body.style.overflow = ""; }
+let avisoTimer = null;
+function avisar(texto) {
+  const el = $("#aviso");
+  el.textContent = texto; el.hidden = false;
+  clearTimeout(avisoTimer);
+  avisoTimer = setTimeout(() => { el.hidden = true; }, 2600);
+}
+
+/* ---------- grupos de opções na tela (montador e configurador) ---------- */
+function htmlGruposOpcoes(grupos, selecoes) {
+  return grupos.map(grupo =>
+    '<span class="rotulo">' + esc(grupo.nome) +
+      ' <small class="regra-opcao">' + esc(regraGrupoTexto(grupo)) + "</small></span>" +
+    '<div class="lista-sabores">' +
+    (grupo.opcoes || []).map(op => {
+      const sel = (selecoes[grupo.id] || []).includes(op.id);
+      return '<button type="button" class="sabor' + (sel ? " selecionado" : "") +
+        '" data-grupo="' + esc(grupo.id) + '" data-opcao="' + esc(op.id) + '">' +
+        (op.foto ? fotoOuInicial(op, "foto") : "") +
+        '<span class="sabor-info"><strong>' + esc(op.nome) + "</strong><small>" +
+        esc(precoOpcaoTexto(op)) + "</small></span>" +
+        '<span class="marca">' + (sel ? "✓" : "") + "</span></button>";
+    }).join("") + "</div>"
+  ).join("");
+}
+function ligarGruposOpcoes(raiz, grupos, selecoes, aoMudar) {
+  $$("[data-opcao]", raiz).forEach(btn =>
+    btn.addEventListener("click", () => {
+      const grupo = grupos.find(g => g.id === btn.dataset.grupo);
+      const atual = selecoes[grupo.id] || (selecoes[grupo.id] = []);
+      const idx = atual.indexOf(btn.dataset.opcao);
+      if (grupo.tipo === "unica") {
+        if (idx >= 0 && !grupo.obrigatoria) atual.splice(idx, 1);
+        else selecoes[grupo.id] = [btn.dataset.opcao];
+      } else if (idx >= 0) {
+        atual.splice(idx, 1);
+      } else if (atual.length < maximoGrupo(grupo)) {
+        atual.push(btn.dataset.opcao);
+      } else {
+        avisar("Você já escolheu o máximo de " + maximoGrupo(grupo) +
+          " em " + grupo.nome + ".");
+        return;
+      }
+      aoMudar();
+    }));
+}
+
+/* ---------- montador (meio a meio) ---------- */
+let montagem = null; // {cat, sabores:[item], selecoes:{}, qtd, obs}
+
+function abrirMontador(cat, itemInicial) {
+  montagem = {
+    cat, sabores: itemInicial ? [itemInicial] : [], qtd: 1, obs: "",
+    selecoes: selecoesPadrao(gruposDeOpcoes(cat.montador))
+  };
+  desenharMontador();
+  abrirFolha("veu-montador");
+}
+
+function desenharMontador() {
+  const { cat, sabores, qtd } = montagem;
+  const m = cat.montador;
+  const grupos = gruposDeOpcoes(m);
+  const calculo = calcularPrecoComOpcoes(
+    precoMontavel(sabores), grupos, montagem.selecoes);
+  const preco = calculo.preco;
+  const podeAdicionar = sabores.length > 0 && calculo.valido;
+  const slots = [];
+  for (let i = 0; i < m.maxSabores; i++) {
+    const s = sabores[i];
+    slots.push(s
+      ? '<div class="escolhido cheio">' + fotoOuInicial(s, "foto") +
+        "<strong>" + (m.maxSabores > 1 ? "1/" + m.maxSabores + " " : "") + esc(s.nome) + "</strong>" +
+        moeda(s.preco) + "</div>"
+      : '<div class="escolhido">Escolha o ' + (i === 0 ? "1º" : "2º") + " sabor<br><small>(opcional: pode ser um só)</small></div>");
+  }
+  $("#montador-conteudo").innerHTML =
+    '<div class="montador-topo">' +
+      (sabores[0] && sabores[0].foto ? '<img class="montador-foto" src="' + esc(sabores[0].foto) + '" alt="">' : "") +
+      '<div><div class="montador-nome">' + esc(m.nomeItem) + "</div>" +
+      '<div class="montador-detalhe">' + esc(m.detalhe) + "</div>" +
+      '<div class="montador-detalhe">Meio a meio: preço pela média dos sabores</div></div></div>' +
+    '<div class="escolhidos">' + slots.join("") + "</div>" +
+    '<span class="rotulo">Sabores</span><div class="lista-sabores">' +
+    cat.itens.filter(i => !i.pausado).map(item => {
+      const sel = sabores.some(s => s.id === item.id);
+      return '<button type="button" class="sabor' + (sel ? " selecionado" : "") + '" data-sabor="' + esc(item.id) + '">' +
+        fotoOuInicial(item, "foto") +
+        '<span class="sabor-info"><strong>' + esc(item.nome) + "</strong><small>" + moeda(item.preco) + "</small></span>" +
+        '<span class="marca">' + (sel ? "✓" : "") + "</span></button>";
+    }).join("") + "</div>" +
+    htmlGruposOpcoes(grupos, montagem.selecoes) +
+    (sabores.length && !calculo.valido
+      ? '<p class="alerta-minimo">Falta escolher: ' +
+        esc(calculo.faltando.join(", ")) + ".</p>" : "") +
+    '<label class="rotulo" for="montador-obs">Observação</label>' +
+    '<textarea class="campo" id="montador-obs" placeholder="Ex.: tirar cebola, bem assada...">' +
+      esc(montagem.obs || "") + "</textarea>" +
+    '<div class="linha-qtd"><strong>Quantidade</strong><div class="qtd">' +
+      '<button type="button" id="montador-menos" aria-label="Diminuir">−</button>' +
+      "<strong>" + qtd + "</strong>" +
+      '<button type="button" id="montador-mais" aria-label="Aumentar">+</button></div></div>' +
+    '<button type="button" class="botao-principal" id="montador-adicionar"' + (podeAdicionar ? "" : " disabled") + ">" +
+      "<span>Adicionar ao pedido</span><span class=\"valor\">" + moeda(preco * qtd) + "</span></button>";
+
+  $$("[data-sabor]", $("#montador-conteudo")).forEach(btn =>
+    btn.addEventListener("click", () => {
+      montagem.obs = $("#montador-obs").value;
+      const item = cat.itens.find(i => i.id === btn.dataset.sabor);
+      const idx = montagem.sabores.findIndex(s => s.id === item.id);
+      if (idx >= 0) montagem.sabores.splice(idx, 1);
+      else if (montagem.sabores.length < m.maxSabores) montagem.sabores.push(item);
+      else montagem.sabores[montagem.sabores.length - 1] = item; // troca o último
+      desenharMontador();
+    }));
+  $("#montador-menos").addEventListener("click", () => {
+    montagem.obs = $("#montador-obs").value;
+    montagem.qtd = Math.max(1, montagem.qtd - 1); desenharMontador();
+  });
+  $("#montador-mais").addEventListener("click", () => {
+    montagem.obs = $("#montador-obs").value;
+    montagem.qtd += 1; desenharMontador();
+  });
+  ligarGruposOpcoes($("#montador-conteudo"), grupos, montagem.selecoes, () => {
+    montagem.obs = $("#montador-obs").value;
+    desenharMontador();
+  });
+  $("#montador-adicionar").addEventListener("click", () => {
+    const obs = $("#montador-obs").value.trim();
+    const nomes = montagem.sabores.map(s => s.nome);
+    const detalheSabores = montagem.sabores.length > 1
+      ? nomes.map(n => "1/" + m.maxSabores + " " + n).join(" + ")
+      : nomes[0];
+    const detalhe = calculo.detalhe
+      ? detalheSabores + " • " + calculo.detalhe : detalheSabores;
+    adicionarAoCarrinho({
+      chave: cat.id + ":" + montagem.sabores.map(s => s.id).sort().join("+") +
+        "|" + chaveSelecoes(montagem.selecoes) + "|" + obs,
+      nome: m.nomeItem, detalhe, obs,
+      foto: (montagem.sabores.find(s => s.foto) || {}).foto || "",
+      inicial: m.nomeItem.charAt(0),
+      precoUnit: preco, qtd: montagem.qtd
+    });
+    fecharFolha("veu-montador");
+    avisar("Adicionado ao pedido ✓");
+  });
+}
+
+function chaveSelecoes(selecoes) {
+  return Object.keys(selecoes || {}).sort()
+    .map(g => g + "=" + (selecoes[g] || []).slice().sort().join(","))
+    .join(";");
+}
+
+/* ---------- configurador (item com grupos de opções) ----------
+   Serve pra qualquer loja: combo de sushi com tamanho/molho/
+   adicionais, hambúrguer com ponto da carne, açaí com
+   acompanhamentos etc. Os grupos vêm de item.opcoes no loja.js. */
+let configuracao = null; // {cat, item, selecoes:{}, qtd, obs}
+
+function abrirConfigurador(cat, item) {
+  configuracao = {
+    cat, item, qtd: 1, obs: "",
+    selecoes: selecoesPadrao(gruposDeOpcoes(item))
+  };
+  desenharConfigurador();
+  abrirFolha("veu-montador");
+}
+
+function desenharConfigurador() {
+  const { cat, item, qtd } = configuracao;
+  const grupos = gruposDeOpcoes(item);
+  const calculo = calcularPrecoComOpcoes(item.preco, grupos, configuracao.selecoes);
+  $("#montador-conteudo").innerHTML =
+    '<div class="montador-topo">' +
+      (item.foto ? '<img class="montador-foto" src="' + esc(item.foto) + '" alt="">' : "") +
+      '<div><div class="montador-nome">' + esc(item.nome) + "</div>" +
+      '<div class="montador-detalhe">' + esc(item.descricao || cat.nome) + "</div>" +
+      '<div class="montador-detalhe">' +
+        (grupos.some(g => g.tipo === "unica" &&
+          (g.opcoes || []).some(op => typeof op.preco === "number"))
+          ? "a partir de " : "") + moeda(precoMinimoItem(item)) +
+      "</div></div></div>" +
+    htmlGruposOpcoes(grupos, configuracao.selecoes) +
+    (!calculo.valido
+      ? '<p class="alerta-minimo">Falta escolher: ' +
+        esc(calculo.faltando.join(", ")) + ".</p>" : "") +
+    '<label class="rotulo" for="config-obs">Observação</label>' +
+    '<textarea class="campo" id="config-obs" placeholder="Ex.: sem cebolinha, molho à parte...">' +
+      esc(configuracao.obs || "") + "</textarea>" +
+    '<div class="linha-qtd"><strong>Quantidade</strong><div class="qtd">' +
+      '<button type="button" id="config-menos" aria-label="Diminuir">−</button>' +
+      "<strong>" + qtd + "</strong>" +
+      '<button type="button" id="config-mais" aria-label="Aumentar">+</button></div></div>' +
+    '<button type="button" class="botao-principal" id="config-adicionar"' +
+      (calculo.valido ? "" : " disabled") + ">" +
+      "<span>Adicionar ao pedido</span><span class=\"valor\">" +
+      moeda(calculo.preco * qtd) + "</span></button>";
+
+  ligarGruposOpcoes($("#montador-conteudo"), grupos, configuracao.selecoes, () => {
+    configuracao.obs = $("#config-obs").value;
+    desenharConfigurador();
+  });
+  $("#config-menos").addEventListener("click", () => {
+    configuracao.obs = $("#config-obs").value;
+    configuracao.qtd = Math.max(1, configuracao.qtd - 1);
+    desenharConfigurador();
+  });
+  $("#config-mais").addEventListener("click", () => {
+    configuracao.obs = $("#config-obs").value;
+    configuracao.qtd += 1;
+    desenharConfigurador();
+  });
+  $("#config-adicionar").addEventListener("click", () => {
+    const obs = $("#config-obs").value.trim();
+    adicionarAoCarrinho({
+      chave: cat.id + ":" + item.id + "|" +
+        chaveSelecoes(configuracao.selecoes) + "|" + obs,
+      nome: item.nome,
+      detalhe: calculo.detalhe || cat.nome,
+      obs,
+      foto: item.foto || "",
+      inicial: item.nome.charAt(0),
+      precoUnit: calculo.preco, qtd: configuracao.qtd
+    });
+    fecharFolha("veu-montador");
+    avisar(item.nome + " adicionado ✓");
+  });
+}
+
+/* ---------- carrinho ---------- */
+function adicionarSimples(cat, item) {
+  adicionarAoCarrinho({
+    chave: cat.id + ":" + item.id, nome: item.nome, detalhe: cat.nome, obs: "",
+    foto: item.foto || "", inicial: item.nome.charAt(0),
+    precoUnit: item.preco, qtd: 1
+  });
+  avisar(item.nome + " adicionado ✓");
+}
+function adicionarAoCarrinho(novo) {
+  const existente = carrinho.find(i => i.chave === novo.chave);
+  if (existente) existente.qtd += novo.qtd;
+  else carrinho.push(novo);
+  atualizarBarra();
+}
+function subtotal() { return carrinho.reduce((s, i) => s + i.precoUnit * i.qtd, 0); }
+function totalItens() { return carrinho.reduce((s, i) => s + i.qtd, 0); }
+
+function atualizarBarra() {
+  const total = $("#bi-total");
+  if (carrinho.length) {
+    total.hidden = false;
+    total.textContent = totalItens() + (totalItens() === 1 ? " item • " : " itens • ") + moeda(subtotal());
+  } else total.hidden = true;
+}
+
+function desenharCarrinho() {
+  const el = $("#carrinho-conteudo");
+  if (!carrinho.length) {
+    el.innerHTML = '<div class="vazio"><span class="grande">🛒</span>Seu pedido está vazio.<br>Escolha algo gostoso no cardápio.</div>';
+    return;
+  }
+  const sub = subtotal();
+  const falta = LOJA.pedidoMinimo - sub;
+  el.innerHTML =
+    carrinho.map((item, i) =>
+      '<div class="item-carrinho">' +
+      (item.foto ? '<img src="' + esc(item.foto) + '" alt="">' : '<div class="semfoto">' + esc(item.inicial || "?") + "</div>") +
+      '<div class="item-corpo"><div class="item-nome">' + esc(item.nome) + "</div>" +
+      '<div class="item-detalhe">' + esc(item.detalhe) + "</div>" +
+      (item.obs ? '<div class="item-obs">Obs.: ' + esc(item.obs) + "</div>" : "") +
+      '<div class="item-linha"><div class="qtd mini">' +
+        '<button type="button" data-menos="' + i + '" aria-label="Diminuir">−</button>' +
+        "<strong>" + item.qtd + "</strong>" +
+        '<button type="button" data-mais="' + i + '" aria-label="Aumentar">+</button></div>' +
+        '<strong>' + moeda(item.precoUnit * item.qtd) + "</strong></div>" +
+      '<button type="button" class="remover" data-remover="' + i + '">Remover</button>' +
+      "</div></div>").join("") +
+    '<div class="resumo"><div><span>Subtotal</span><span>' + moeda(sub) + "</span></div>" +
+    "<div><span>Taxa de entrega</span><span>" + moeda(LOJA.taxaEntrega) + "</span></div>" +
+    '<div class="total"><span>Total com entrega</span><span>' + moeda(sub + LOJA.taxaEntrega) + "</span></div></div>" +
+    (falta > 0
+      ? '<p class="alerta-minimo">Pedido mínimo de ' + moeda(LOJA.pedidoMinimo) +
+        " — faltam <strong>" + moeda(falta) + "</strong> pra fechar.</p>"
+      : "") +
+    '<button type="button" class="botao-principal" id="ir-checkout"' + (falta > 0 ? " disabled" : "") + ">" +
+      "<span>Continuar</span><span class=\"valor\">" + moeda(sub + LOJA.taxaEntrega) + "</span></button>" +
+    '<button type="button" class="botao-secundario" id="continuar-comprando">Continuar comprando</button>';
+
+  $$("[data-mais]", el).forEach(b => b.addEventListener("click", () => {
+    carrinho[+b.dataset.mais].qtd++; atualizarBarra(); desenharCarrinho();
+  }));
+  $$("[data-menos]", el).forEach(b => b.addEventListener("click", () => {
+    const i = +b.dataset.menos;
+    carrinho[i].qtd--;
+    if (carrinho[i].qtd <= 0) carrinho.splice(i, 1);
+    atualizarBarra(); desenharCarrinho();
+  }));
+  $$("[data-remover]", el).forEach(b => b.addEventListener("click", () => {
+    carrinho.splice(+b.dataset.remover, 1);
+    atualizarBarra(); desenharCarrinho();
+  }));
+  $("#continuar-comprando").addEventListener("click", () => fecharFolha("veu-carrinho"));
+  const ir = $("#ir-checkout");
+  if (ir) ir.addEventListener("click", () => {
+    fecharFolha("veu-carrinho");
+    desenharCheckout();
+    abrirFolha("veu-checkout");
+  });
+}
+
+/* ---------- checkout ---------- */
+let checkout = { entrega: true, pagamento: null };
+
+function desenharCheckout() {
+  const sub = subtotal();
+  const taxa = checkout.entrega ? LOJA.taxaEntrega : 0;
+  const pag = LOJA.pagamentos.find(p => p.id === checkout.pagamento) || {};
+  $("#checkout-conteudo").innerHTML =
+    '<span class="rotulo">Seus dados</span>' +
+    '<div class="grade-campos">' +
+      '<input class="campo" id="ck-nome" placeholder="Seu nome *" autocomplete="name">' +
+      '<input class="campo" id="ck-whats" placeholder="Seu WhatsApp (85) 9....-.... *" inputmode="tel" autocomplete="tel">' +
+    "</div>" +
+    '<span class="rotulo">Como quer receber?</span><div class="opcoes">' +
+      '<button type="button" class="opcao' + (checkout.entrega ? " selecionada" : "") + '" data-receber="entrega">' +
+        "<strong>🛵 Delivery</strong><small>Taxa " + moeda(LOJA.taxaEntrega) + "</small></button>" +
+      '<button type="button" class="opcao' + (!checkout.entrega ? " selecionada" : "") + '" data-receber="retirada">' +
+        "<strong>🏪 Retirada</strong><small>Sem taxa, pega na loja</small></button>" +
+    "</div>" +
+    (checkout.entrega
+      ? '<span class="rotulo">Endereço de entrega</span>' +
+        '<input class="campo" id="ck-rua" placeholder="Rua e número *" autocomplete="street-address" style="margin-bottom:10px">' +
+        '<div class="grade-campos">' +
+          '<input class="campo" id="ck-bairro" placeholder="Bairro *">' +
+          '<input class="campo" id="ck-referencia" placeholder="Referência (opcional)">' +
+        "</div>"
+      : "") +
+    '<span class="rotulo">Pagamento</span><div class="opcoes">' +
+      LOJA.pagamentos.map(p =>
+        '<button type="button" class="opcao' + (checkout.pagamento === p.id ? " selecionada" : "") +
+        '" data-pagamento="' + esc(p.id) + '"><strong>' +
+        (p.id === "pix" ? "⚡ " : p.id === "dinheiro" ? "💵 " : "💳 ") + esc(p.nome) +
+        "</strong><small>" + esc(p.detalhe || "") + "</small></button>").join("") +
+    "</div>" +
+    (pag.pedeTroco
+      ? '<label class="rotulo" for="ck-troco">Precisa de troco pra quanto?</label>' +
+        '<input class="campo" id="ck-troco" placeholder="Ex.: 50,00 (vazio = não precisa)" inputmode="decimal">'
+      : "") +
+    '<label class="rotulo" for="ck-obs">Observação do pedido</label>' +
+    '<textarea class="campo" id="ck-obs" placeholder="Algo mais que a loja precise saber?"></textarea>' +
+    '<p class="erro-texto" id="ck-erro" hidden></p>' +
+    '<div class="resumo"><div><span>Subtotal</span><span>' + moeda(sub) + "</span></div>" +
+    "<div><span>" + (checkout.entrega ? "Taxa de entrega" : "Retirada") + "</span><span>" +
+      (checkout.entrega ? moeda(taxa) : "Grátis") + "</span></div>" +
+    '<div class="total"><span>Total</span><span>' + moeda(sub + taxa) + "</span></div></div>" +
+    '<button type="button" class="botao-principal" id="ck-enviar">' +
+      "<span>Enviar pedido no WhatsApp</span><span class=\"valor\">" + moeda(sub + taxa) + "</span></button>" +
+    (LOJA.demo ? '<p class="alerta-minimo">Demonstração: este pedido de teste vai pro WhatsApp do Tony, não pra loja.</p>' : "");
+
+  $$("[data-receber]", $("#checkout-conteudo")).forEach(b =>
+    b.addEventListener("click", () => {
+      guardarCheckout();
+      checkout.entrega = b.dataset.receber === "entrega";
+      desenharCheckout(); restaurarCheckout();
+    }));
+  $$("[data-pagamento]", $("#checkout-conteudo")).forEach(b =>
+    b.addEventListener("click", () => {
+      guardarCheckout();
+      checkout.pagamento = b.dataset.pagamento;
+      desenharCheckout(); restaurarCheckout();
+    }));
+  $("#ck-enviar").addEventListener("click", enviarPedido);
+}
+
+/* guarda o que já foi digitado ao trocar entrega/pagamento */
+let checkoutGuardado = {};
+function guardarCheckout() {
+  ["ck-nome", "ck-whats", "ck-rua", "ck-bairro", "ck-referencia", "ck-troco", "ck-obs"]
+    .forEach(id => { const el = $("#" + id); if (el) checkoutGuardado[id] = el.value; });
+}
+function restaurarCheckout() {
+  Object.keys(checkoutGuardado).forEach(id => {
+    const el = $("#" + id); if (el) el.value = checkoutGuardado[id];
+  });
+}
+
+async function enviarPedido() {
+  guardarCheckout();
+  const nome = ($("#ck-nome").value || "").trim();
+  const whats = ($("#ck-whats").value || "").replace(/\D/g, "");
+  const rua = $("#ck-rua") ? $("#ck-rua").value.trim() : "";
+  const bairro = $("#ck-bairro") ? $("#ck-bairro").value.trim() : "";
+  const referencia = $("#ck-referencia") ? $("#ck-referencia").value.trim() : "";
+  const troco = $("#ck-troco") ? $("#ck-troco").value.trim() : "";
+  const obsGeral = $("#ck-obs").value.trim();
+  const erro = $("#ck-erro");
+
+  const faltando = [];
+  if (!nome) faltando.push("seu nome");
+  if (whats.length < 10) faltando.push("seu WhatsApp com DDD");
+  if (checkout.entrega && !rua) faltando.push("rua e número");
+  if (checkout.entrega && !bairro) faltando.push("bairro");
+  if (!carrinho.length) faltando.push("itens no pedido");
+  if (pedidosPausados()) faltando.push("a loja reabrir os pedidos (pausados no momento)");
+  if (subtotal() < LOJA.pedidoMinimo) faltando.push("atingir o pedido mínimo de " + moeda(LOJA.pedidoMinimo));
+  if (faltando.length) {
+    erro.textContent = "Falta preencher: " + faltando.join(", ") + ".";
+    erro.hidden = false;
+    return;
+  }
+  erro.hidden = true;
+
+  const sub = subtotal();
+  const taxa = checkout.entrega ? LOJA.taxaEntrega : 0;
+  const total = sub + taxa;
+  const pag = LOJA.pagamentos.find(p => p.id === checkout.pagamento) || {};
+  const endereco = checkout.entrega
+    ? rua + " - " + bairro + (referencia ? " (ref.: " + referencia + ")" : "")
+    : "";
+
+  const pedidoBase = {
+    data: new Date().toISOString(), status: 0, // 0 = Pedido recebido
+    itens: carrinho.map(i => ({ nome: i.nome, detalhe: i.detalhe, obs: i.obs, qtd: i.qtd, precoUnit: i.precoUnit })),
+    subtotal: sub, taxa, total, entrega: checkout.entrega, endereco,
+    pagamento: pag.nome, pagamentoId: pag.id, troco, obsGeral, nome, whats
+  };
+  /* com banco ligado, grava o pedido e usa o número oficial;
+     sem banco (ou se falhar), número local do aparelho */
+  let numero = null;
+  try {
+    numero = await BancoPedidos.gravarPedidoBanco(LOJA, pedidoBase);
+  } catch (e) {
+    console.warn("[modelo-pedidos] Não deu pra gravar o pedido no banco:", e);
+  }
+  if (!numero) numero = proximoNumero();
+
+  const linhasItens = carrinho.map(item =>
+    item.qtd + "x " + item.nome + " — " + item.detalhe + " — " + moeda(item.precoUnit * item.qtd) +
+    (item.obs ? "\n   Obs.: " + item.obs : ""));
+
+  const mensagem = [
+    "Olá, " + LOJA.nome + "! 🍕 Quero fazer um pedido:",
+    "",
+    "🧾 Pedido nº " + numero + (LOJA.demo ? " (demonstração)" : ""),
+    linhasItens.join("\n"),
+    "",
+    "Subtotal: " + moeda(sub),
+    checkout.entrega
+      ? "🛵 Delivery (taxa " + moeda(taxa) + ")\n📍 " + endereco
+      : "🏪 Retirada na loja",
+    (pag.id === "dinheiro" ? "💵 " : pag.id === "pix" ? "⚡ " : "💳 ") + pag.nome +
+      (pag.id === "dinheiro"
+        ? (troco ? " (troco para R$ " + troco.replace(/^R\$\s*/i, "") + ")" : " (não precisa de troco)")
+        : ""),
+    obsGeral ? "📝 Obs.: " + obsGeral : "",
+    "👤 " + nome + " • " + whats,
+    "",
+    "Total: " + moeda(total)
+  ].filter(Boolean).join("\n");
+
+  salvarPedido(Object.assign({ numero }, pedidoBase));
+
+  carrinho = [];
+  checkoutGuardado = {};
+  atualizarBarra();
+  fecharFolha("veu-checkout");
+  window.open("https://wa.me/" + whatsappPedidos() + "?text=" + encodeURIComponent(mensagem), "_blank");
+  avisar("Pedido nº " + numero + " salvo em Meus pedidos ✓");
+}
+
+/* ---------- meus pedidos ---------- */
+const ETAPAS = ["Pedido recebido", "Em preparo", "Saiu para entrega", "Entregue"];
+
+function desenharPedidos() {
+  const pedidos = lerPedidos();
+  const el = $("#pedidos-conteudo");
+  if (!pedidos.length) {
+    el.innerHTML = '<div class="vazio"><span class="grande">🧾</span>Você ainda não fez pedidos por aqui.</div>';
+    return;
+  }
+  el.innerHTML = pedidos.map(p => {
+    const data = new Date(p.data).toLocaleString("pt-BR",
+      { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const itens = p.itens.map(i =>
+      esc(i.qtd + "x " + i.nome + " — " + i.detalhe) +
+      (i.obs ? "<br><em>Obs.: " + esc(i.obs) + "</em>" : "")).join("<br>");
+    const etapas = p.status >= 4
+      ? '<div class="etapa feita">Pedido cancelado</div>'
+      : ETAPAS.map((nomeEtapa, i) =>
+        '<div class="etapa' + (i <= p.status ? " feita" : "") + '">' + nomeEtapa + "</div>").join("");
+    return '<article class="pedido"><div class="pedido-topo">' +
+      '<span class="pedido-numero">Pedido nº ' + p.numero + "</span>" +
+      '<span class="pedido-data">' + data + "</span></div>" +
+      '<p class="pedido-itens">' + itens + "</p>" +
+      '<p class="pedido-itens">' + (p.entrega ? "🛵 Delivery • " + esc(p.endereco) : "🏪 Retirada na loja") +
+      " • " + esc(p.pagamento) + "</p>" +
+      '<span class="pedido-total">Total ' + moeda(p.total) + "</span>" +
+      '<div class="linha-status">' + etapas + "</div>" +
+      '<a class="botao-whats" href="https://wa.me/' + whatsappPedidos() +
+      "?text=" + encodeURIComponent("Olá, " + LOJA.nome + "! Sobre meu pedido nº " + p.numero + "...") +
+      '" target="_blank" rel="noopener">💬 Falar no WhatsApp</a></article>';
+  }).join("");
+}
+
+/* ---------- início ---------- */
+async function iniciar() {
+  try { await BancoPedidos.carregarLojaPublica(LOJA); }
+  catch (e) { console.warn("[modelo-pedidos] Usando dados do loja.js:", e); }
+  checkout.pagamento = (LOJA.pagamentos[0] || {}).id;
+  aplicarCores();
+  montarHero();
+  montarCardapio();
+  ligarCardapio();
+  atualizarBarra();
+  $$("[data-fechar]").forEach(b =>
+    b.addEventListener("click", () => fecharFolha(b.dataset.fechar)));
+  $$(".veu").forEach(veu =>
+    veu.addEventListener("click", e => { if (e.target === veu) fecharFolha(veu.id); }));
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape") $$(".veu").forEach(v => { if (!v.hidden) fecharFolha(v.id); });
+  });
+  $("#bi-cardapio").addEventListener("click", () =>
+    window.scrollTo({ top: 0, behavior: "smooth" }));
+  $("#bi-carrinho").addEventListener("click", () => {
+    desenharCarrinho(); abrirFolha("veu-carrinho");
+  });
+  $("#bi-pedidos").addEventListener("click", () => {
+    desenharPedidos(); abrirFolha("veu-pedidos");
+  });
+}
+document.addEventListener("DOMContentLoaded", iniciar);
+
+/* exposto só pra teste automatizado da lógica de preço */
+if (typeof globalThis !== "undefined") {
+  globalThis.__modeloPedidos = {
+    precoMontavel, calcularPrecoComOpcoes, precoMinimoItem,
+    minimoGrupo, maximoGrupo, selecoesPadrao
+  };
+}

@@ -58,7 +58,13 @@ body.com-demo{padding-top:32px}
 .hero-foto{position:absolute;inset:0;background-size:cover;background-position:center;transform:scale(1.05)}
 .hero-veu{position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,6,4,.45),rgba(10,6,4,.72) 55%,var(--fundo))}
 .hero-conteudo{position:relative;max-width:880px;margin:0 auto;padding:56px 20px 34px;text-align:center}
-.hero-logo{width:104px;height:104px;object-fit:cover;border-radius:50%;margin:0 auto 16px;
+/* Logo no campo redondo do topo: a foto entra INTEIRA, sem corte
+   nem deformação. O respiro interno (padding) inscreve a foto
+   retangular dentro do círculo, e o fundo escuro do círculo
+   combina com o fundo da foto pra não aparecer faixa estranha. */
+.hero-logo{width:min(46vw,190px);height:min(46vw,190px);object-fit:contain;
+  box-sizing:border-box;padding:min(6.8vw,28px);background:#10151c;
+  border-radius:50%;margin:0 auto 16px;
   border:3px solid var(--secundaria);box-shadow:0 14px 40px rgba(0,0,0,.55)}
 .hero-nome{font-family:"Bebas Neue",sans-serif;font-size:clamp(2.6rem,9vw,4.4rem);
   letter-spacing:.04em;line-height:.95;text-shadow:0 4px 24px rgba(0,0,0,.6)}
@@ -117,8 +123,8 @@ body.com-demo .barra-busca{top:32px}
   font-family:"Bebas Neue",sans-serif;font-size:2.4rem;color:var(--secundaria);
   background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--primaria) 55%,#000),#2a1a10)}
 .cartao-corpo{flex:1;min-width:0}
-.cartao-nome{font-weight:800;font-size:1.02rem}
-.cartao-desc{color:var(--texto-suave);font-size:.86rem;margin-top:2px}
+.cartao-nome{display:block;font-weight:800;font-size:1.02rem;line-height:1.25}
+.cartao-desc{display:block;color:var(--texto-suave);font-size:.86rem;margin-top:2px}
 .cartao-rodape{display:flex;align-items:center;justify-content:space-between;margin-top:10px}
 .preco{color:var(--acento-texto);font-weight:800;font-size:1.05rem}
 .preco small{color:var(--texto-suave);font-weight:600;font-size:.78rem}

@@ -24,7 +24,7 @@ const LOJA = {
   slug: "pizzaria-o-carioca", // usado pra guardar os pedidos no aparelho
   nome: "Pizzaria O Carioca",
   slogan: "TUDO ACABA EM PIZZA!",
-  logo: "assets/logo.jpg",
+  logo: "assets/logo-carioca.jpg",
   fotoCapa: "assets/grande.jpg",
   instagram: "@pizzaria_o_carioca",
   instagramUrl: "https://www.instagram.com/pizzaria_o_carioca/",
@@ -125,17 +125,17 @@ const LOJA = {
       nome: "Bebidas",
       tipo: "simples",
       itens: [
-        { id: "pepsi-1l",       nome: "PEPSI 1L",       preco: 8.00,  foto: "", destaque: true },
-        { id: "coca-zero-1l",   nome: "COCA ZERO 1L",   preco: 8.00,  foto: "", destaque: true },
+        { id: "pepsi-1l",       nome: "PEPSI 1L",       preco: 8.00,  foto: "assets/pepsi-1l.jpg", destaque: true },
+        { id: "coca-zero-1l",   nome: "COCA ZERO 1L",   preco: 8.00,  foto: "assets/coca-zero-1l.jpg", destaque: true },
         { id: "guarana-15l",    nome: "GUARANÁ 1,5L",   preco: 9.00,  foto: "assets/guarana-15l.jpg", destaque: true },
-        { id: "pepsi-2l",       nome: "PEPSI 2L",       preco: 11.00, foto: "" },
-        { id: "pepsi-black-2l", nome: "PEPSI BLACK 2L", preco: 11.00, foto: "" },
-        { id: "pepsi-1l-black", nome: "PEPSI 1L BLACK", preco: 8.00,  foto: "" },
+        { id: "pepsi-2l",       nome: "PEPSI 2L",       preco: 11.00, foto: "assets/pepsi-2l.jpg" },
+        { id: "pepsi-black-2l", nome: "PEPSI BLACK 2L", preco: 11.00, foto: "assets/pepsi-black-2l.jpg" },
+        { id: "pepsi-1l-black", nome: "PEPSI 1L BLACK", preco: 8.00,  foto: "assets/pepsi-1l-black.jpg" },
         { id: "coca-2l-zero",   nome: "COCA 2L ZERO",   preco: 12.00, foto: "assets/coca-2l-zero.jpg" },
-        { id: "coca-zero-lata", nome: "COCA ZERO LATA", preco: 4.50,  foto: "" },
-        { id: "pepsi-lata",     nome: "PEPSI LATA",     preco: 4.50,  foto: "" },
-        { id: "guarana-lata",   nome: "GUARANÁ LATA",   preco: 4.50,  foto: "" },
-        { id: "agua-mineral",   nome: "ÁGUA MINERAL",   preco: 2.00,  foto: "" }
+        { id: "coca-zero-lata", nome: "COCA ZERO LATA", preco: 4.50,  foto: "assets/coca-zero-lata.jpg" },
+        { id: "pepsi-lata",     nome: "PEPSI LATA",     preco: 4.50,  foto: "assets/pepsi-lata.jpg" },
+        { id: "guarana-lata",   nome: "GUARANÁ LATA",   preco: 4.50,  foto: "assets/guarana-lata.jpg" },
+        { id: "agua-mineral",   nome: "ÁGUA MINERAL",   preco: 2.00,  foto: "assets/agua-mineral.jpg" }
       ]
     },
     {
@@ -143,10 +143,10 @@ const LOJA = {
       nome: "Cervejas",
       tipo: "simples",
       itens: [
-        { id: "skol-lata",   nome: "SKOL LATA",   preco: 5.00, foto: "" },
-        { id: "brahma-lata", nome: "BRAHMA LATA", preco: 5.00, foto: "" },
-        { id: "heineken",    nome: "HEINEKEN",    preco: 7.00, foto: "" },
-        { id: "red-bull",    nome: "RED BULL",    preco: 8.00, foto: "" }
+        { id: "skol-lata",   nome: "SKOL LATA",   preco: 5.00, foto: "assets/skol-lata.jpg" },
+        { id: "brahma-lata", nome: "BRAHMA LATA", preco: 5.00, foto: "assets/brahma-lata.jpg" },
+        { id: "heineken",    nome: "HEINEKEN",    preco: 7.00, foto: "assets/heineken.jpg" },
+        { id: "red-bull",    nome: "RED BULL",    preco: 8.00, foto: "assets/red-bull.jpg" }
       ]
     }
   ]

@@ -36,7 +36,9 @@ modelo-pedidos/
 2. Abra `js/loja.js` e troque:
    - `nome`, `slogan`, `logo`, `fotoCapa`, `instagram`
      (logo/foto vazias são escondidas)
-   - `cores` (o site inteiro se pinta a partir daí)
+   - `cores` (acentos valem nos temas claro/escuro; fundo/texto
+     pintam o tema escuro) e `temaPadrao` ("claro" é o principal;
+     o cliente alterna no ícone sol/lua e a escolha fica salva)
    - `whatsapp` da loja, `endereco`, `horarioTexto`,
      `diasAbertos` (0=domingo … 6=sábado), `horaAbre`, `horaFecha`
    - `pedidoMinimo`, `taxaEntrega`, `pagamentos`

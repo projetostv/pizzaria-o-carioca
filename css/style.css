@@ -1,13 +1,38 @@
 /* ============================================================
    MODELO DE PEDIDOS — visual (não muda de loja pra loja)
-   As cores vêm de js/loja.js e são aplicadas em variáveis CSS
-   pelo js/main.js: --fundo, --superficie, --primaria,
-   --secundaria, --creme, --texto-suave.
+   Temas: CLARO é o principal (abre nele); ESCURO é o visual
+   "noite" original. O cliente alterna no ícone sol/lua e a
+   escolha fica salva no aparelho (data-tema no <html>).
+   As cores de acento da loja (--primaria/--secundaria) vêm de
+   js/loja.js/banco e valem nos dois temas; fundo/superfície/
+   texto da loja pintam o tema escuro (--escuro-*), e o tema
+   claro usa a paleta creme/branco do motor (--claro-*).
    ============================================================ */
 :root{
-  --fundo:#17100c; --superficie:#221812; --primaria:#e23b2e;
-  --secundaria:#ffb62e; --creme:#fff3e0; --texto-suave:#cbb9a6;
-  --linha:rgba(255,243,224,.12); --raio:18px;
+  --primaria:#e23b2e; --secundaria:#ffb62e; --raio:18px;
+  /* paleta do tema escuro (loja pode sobrescrever via js) */
+  --escuro-fundo:#17100c; --escuro-superficie:#221812;
+  --escuro-texto:#fff3e0; --escuro-texto-suave:#cbb9a6;
+  /* paleta do tema claro (motor; loja pode ajustar) */
+  --claro-fundo:#fff7ec; --claro-superficie:#ffffff;
+  --claro-texto:#2e1c11; --claro-texto-suave:#7c6650;
+  /* sem data-tema (ex.: painel) vale o escuro original */
+  --fundo:var(--escuro-fundo); --superficie:var(--escuro-superficie);
+  --creme:var(--escuro-texto); --texto-suave:var(--escuro-texto-suave);
+  --linha:rgba(255,243,224,.12);
+  --acento-texto:var(--secundaria); --erro:#ff8a7d;
+  --aviso-fundo:var(--escuro-texto); --aviso-texto:#241505;
+  color-scheme:dark;
+}
+html[data-tema="claro"]{
+  --fundo:var(--claro-fundo); --superficie:var(--claro-superficie);
+  --creme:var(--claro-texto); --texto-suave:var(--claro-texto-suave);
+  --linha:rgba(74,44,18,.16);
+  /* acento legível como texto sobre fundo claro */
+  --acento-texto:color-mix(in srgb,var(--primaria) 82%,#2e1c11);
+  --erro:#b3261e;
+  --aviso-fundo:#2e1c11; --aviso-texto:#fff3e0;
+  color-scheme:light;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 html{scroll-behavior:smooth}
@@ -15,6 +40,7 @@ body{
   background:var(--fundo); color:var(--creme);
   font-family:"Inter",system-ui,sans-serif; line-height:1.45;
   padding-bottom:96px; -webkit-font-smoothing:antialiased;
+  transition:background-color .25s ease,color .25s ease;
 }
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 img{display:block;max-width:100%}
@@ -28,7 +54,7 @@ input,textarea,select{font:inherit}
 body.com-demo{padding-top:32px}
 
 /* ---------- Hero ---------- */
-.hero{position:relative;overflow:hidden}
+.hero{position:relative;overflow:hidden;color:#fff3e0}
 .hero-foto{position:absolute;inset:0;background-size:cover;background-position:center;transform:scale(1.05)}
 .hero-veu{position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,6,4,.45),rgba(10,6,4,.72) 55%,var(--fundo))}
 .hero-conteudo{position:relative;max-width:880px;margin:0 auto;padding:56px 20px 34px;text-align:center}
@@ -44,8 +70,20 @@ body.com-demo{padding-top:32px}
 .pilula .ponto{width:9px;height:9px;border-radius:50%;background:#3ddc74;box-shadow:0 0 0 4px rgba(61,220,116,.2)}
 .pilula.fechado .ponto{background:var(--primaria);box-shadow:0 0 0 4px rgba(226,59,46,.2)}
 .hero-info{list-style:none;margin-top:14px;display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;
-  color:var(--creme);font-size:.9rem;text-shadow:0 2px 10px rgba(0,0,0,.7)}
+  color:#fff3e0;font-size:.9rem;text-shadow:0 2px 10px rgba(0,0,0,.7)}
 .hero-info a{color:var(--secundaria);text-decoration:none;font-weight:700}
+
+/* ---------- Ícones do topo (busca / tema / compartilhar) ---------- */
+.topo-acoes{position:absolute;top:14px;right:14px;z-index:5;display:flex;gap:8px}
+.topo-botao{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(10,6,4,.5);border:1px solid rgba(255,243,224,.35);color:#fff3e0;
+  backdrop-filter:blur(6px);transition:.2s}
+.topo-botao:active{transform:scale(.93)}
+.topo-botao svg{width:20px;height:20px}
+/* no claro mostra a lua (vai pro escuro); no escuro, o sol */
+.topo-botao .icone-sol{display:none}
+html[data-tema="escuro"] .topo-botao .icone-sol{display:block}
+html[data-tema="escuro"] .topo-botao .icone-lua{display:none}
 
 /* ---------- Busca + chips ---------- */
 .barra-busca{position:sticky;top:0;z-index:40;background:color-mix(in srgb,var(--fundo) 92%,transparent);
@@ -82,7 +120,7 @@ body.com-demo .barra-busca{top:32px}
 .cartao-nome{font-weight:800;font-size:1.02rem}
 .cartao-desc{color:var(--texto-suave);font-size:.86rem;margin-top:2px}
 .cartao-rodape{display:flex;align-items:center;justify-content:space-between;margin-top:10px}
-.preco{color:var(--secundaria);font-weight:800;font-size:1.05rem}
+.preco{color:var(--acento-texto);font-weight:800;font-size:1.05rem}
 .preco small{color:var(--texto-suave);font-weight:600;font-size:.78rem}
 .mais{width:34px;height:34px;border-radius:50%;background:var(--primaria);color:#fff;
   font-size:1.3rem;font-weight:800;display:grid;place-items:center;line-height:1}
@@ -92,7 +130,7 @@ body.com-demo .barra-busca{top:32px}
 .rodape{max-width:880px;margin:34px auto 0;padding:26px 20px 8px;border-top:1px solid var(--linha);
   text-align:center;color:var(--texto-suave);font-size:.92rem}
 .rodape strong{color:var(--creme)}
-.rodape a{color:var(--secundaria);text-decoration:none;font-weight:700}
+.rodape a{color:var(--acento-texto);text-decoration:none;font-weight:700}
 .rodape .credito{margin-top:14px;font-size:.78rem;opacity:.75}
 
 /* ---------- Barra inferior ---------- */
@@ -141,7 +179,7 @@ body.com-demo .barra-busca{top:32px}
   background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--primaria) 55%,#000),#2a1a10)}
 .sabor-info{flex:1;min-width:0}
 .sabor-info strong{display:block;font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sabor-info small{color:var(--secundaria);font-weight:700}
+.sabor-info small{color:var(--acento-texto);font-weight:700}
 .sabor .marca{width:24px;height:24px;border-radius:50%;border:2px solid var(--linha);display:grid;place-items:center;font-size:.85rem;flex:0 0 24px}
 .sabor.selecionado{border-color:var(--secundaria);background:color-mix(in srgb,var(--secundaria) 12%,var(--superficie))}
 .sabor.selecionado .marca{background:var(--secundaria);border-color:var(--secundaria);color:#241505;font-weight:900}
@@ -172,7 +210,7 @@ textarea.campo{resize:vertical;min-height:64px}
 .item-corpo{flex:1;min-width:0}
 .item-nome{font-weight:800}
 .item-detalhe{color:var(--texto-suave);font-size:.87rem}
-.item-obs{color:var(--secundaria);font-size:.85rem;font-style:italic}
+.item-obs{color:var(--acento-texto);font-size:.85rem;font-style:italic}
 .item-linha{display:flex;align-items:center;justify-content:space-between;margin-top:8px}
 .qtd.mini{gap:10px}
 .qtd.mini button{width:30px;height:30px;font-size:1.05rem}
@@ -194,7 +232,7 @@ textarea.campo{resize:vertical;min-height:64px}
 .opcao.selecionada{border-color:var(--secundaria);background:color-mix(in srgb,var(--secundaria) 12%,var(--superficie))}
 .grade-campos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 @media(max-width:430px){.grade-campos{grid-template-columns:1fr}}
-.erro-texto{color:#ff8a7d;font-size:.86rem;margin-top:6px;font-weight:600}
+.erro-texto{color:var(--erro);font-size:.86rem;margin-top:6px;font-weight:600}
 
 /* Meus pedidos */
 .pedido{border:1px solid var(--linha);background:var(--superficie);border-radius:18px;padding:16px;margin-bottom:14px}
@@ -202,7 +240,7 @@ textarea.campo{resize:vertical;min-height:64px}
 .pedido-numero{font-family:"Bebas Neue",sans-serif;font-size:1.45rem;letter-spacing:.04em}
 .pedido-data{color:var(--texto-suave);font-size:.83rem}
 .pedido-itens{color:var(--texto-suave);font-size:.92rem;margin:6px 0}
-.pedido-total{font-weight:800;color:var(--secundaria)}
+.pedido-total{font-weight:800;color:var(--acento-texto)}
 .linha-status{display:flex;margin:16px 0 6px}
 .etapa{flex:1;text-align:center;position:relative;font-size:.72rem;color:var(--texto-suave);padding-top:20px}
 .etapa::before{content:"";position:absolute;top:5px;left:50%;transform:translateX(-50%);
@@ -216,6 +254,43 @@ textarea.campo{resize:vertical;min-height:64px}
   font-weight:800;padding:13px;border-radius:14px;text-decoration:none}
 
 .aviso{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:90;
-  background:var(--creme);color:#241505;font-weight:800;padding:12px 20px;border-radius:999px;
+  background:var(--aviso-fundo);color:var(--aviso-texto);font-weight:800;padding:12px 20px;border-radius:999px;
   box-shadow:0 14px 40px rgba(0,0,0,.5);max-width:92vw;text-align:center;animation:sobe .25s ease}
 .aviso[hidden]{display:none}
+
+/* ---------- Mais informações ---------- */
+.hero-mais-info{margin-top:16px;display:inline-flex;align-items:center;gap:8px;
+  padding:10px 22px;border-radius:999px;font-weight:800;font-size:.95rem;
+  background:var(--primaria);color:#fff;box-shadow:0 10px 28px rgba(0,0,0,.45);transition:.2s}
+.hero-mais-info:active{transform:scale(.97)}
+.rodape-mais-info{margin-top:12px;padding:9px 20px;border-radius:999px;font-weight:800;
+  border:1px solid var(--linha);background:var(--superficie);color:var(--creme)}
+.info-loja{padding-right:44px;margin-bottom:4px}
+.info-nome{font-family:"Bebas Neue",sans-serif;font-size:1.9rem;letter-spacing:.04em;line-height:1}
+.info-handle{color:var(--texto-suave);font-size:.92rem;margin-top:2px}
+.info-secao{margin-top:20px;padding-top:16px;border-top:1px solid var(--linha)}
+.info-secao h3{font-size:.82rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--acento-texto);margin-bottom:8px}
+.info-secao p{color:var(--creme)}
+.info-secao a{color:var(--acento-texto);text-decoration:none;font-weight:700}
+.info-status{display:inline-flex;align-items:center;gap:8px;font-weight:800;margin-bottom:4px}
+.info-status .ponto{width:9px;height:9px;border-radius:50%;background:#3ddc74;
+  box-shadow:0 0 0 4px rgba(61,220,116,.2)}
+.info-status.fechado .ponto{background:var(--primaria);box-shadow:0 0 0 4px rgba(226,59,46,.2)}
+.info-pagamentos{list-style:none;display:grid;gap:10px}
+.info-pagamentos li{display:flex;align-items:center;gap:12px;background:var(--superficie);
+  border:1px solid var(--linha);border-radius:14px;padding:12px 14px}
+.info-pag-icone{width:40px;height:40px;flex:0 0 40px;border-radius:12px;display:grid;place-items:center;
+  font-size:1.2rem;background:color-mix(in srgb,var(--secundaria) 16%,transparent)}
+.info-pagamentos strong{display:block}
+.info-pagamentos small{color:var(--texto-suave)}
+.info-mapa{width:100%;height:240px;border:1px solid var(--linha);border-radius:16px;margin-top:12px}
+.info-mapa-link{display:inline-block;margin-top:10px}
+
+/* ---------- Ajustes finos do tema claro ---------- */
+html[data-tema="claro"] .cartao,
+html[data-tema="claro"] .pedido,
+html[data-tema="claro"] .resumo{box-shadow:0 2px 12px rgba(96,54,12,.07)}
+html[data-tema="claro"] .hero-veu{
+  background:linear-gradient(180deg,rgba(10,6,4,.42),rgba(10,6,4,.62) 55%,var(--fundo))}
+html[data-tema="claro"] .veu{background:rgba(46,28,17,.5)}

@@ -29,15 +29,25 @@ const LOJA = {
   instagram: "@pizzaria_o_carioca",
   instagramUrl: "https://www.instagram.com/pizzaria_o_carioca/",
 
-  /* Cores da loja (o visual inteiro se pinta a partir daqui) */
+  /* Tema que abre na primeira visita: "claro" (principal) ou
+     "escuro". O cliente pode trocar no ícone sol/lua do topo e
+     a escolha dele fica salva no aparelho. */
+  temaPadrao: "claro",
+
+  /* Cores da loja. primaria/secundaria são os acentos e valem
+     nos DOIS temas. fundo/superficie/creme/textoSuave pintam o
+     tema ESCURO; o tema claro usa fundo creme e cartões brancos
+     do motor (dá pra ajustar em coresClaras, opcional). */
   cores: {
-    fundo: "#17100c",     // quase-preto quente
-    superficie: "#221812", // cartões
-    primaria: "#e23b2e",   // vermelho tomate
-    secundaria: "#ffb62e", // amarelo queijo
-    creme: "#fff3e0",      // creme massa (texto principal)
+    fundo: "#17100c",     // quase-preto quente (tema escuro)
+    superficie: "#221812", // cartões (tema escuro)
+    primaria: "#e23b2e",   // vermelho tomate (acento, 2 temas)
+    secundaria: "#ffb62e", // amarelo queijo (acento, 2 temas)
+    creme: "#fff3e0",      // creme massa (texto no tema escuro)
     textoSuave: "#cbb9a6"
   },
+  // coresClaras: { fundo: "#fff7ec", superficie: "#ffffff",
+  //                texto: "#2e1c11", textoSuave: "#7c6650" },
 
   /* ---------- CONTATO E FUNCIONAMENTO ---------- */
   whatsapp: "5585988795296", // WhatsApp da casa: 85 98879-5296
@@ -56,8 +66,9 @@ const LOJA = {
   taxaEntrega: 4.00, // valor de exemplo, confirmar com a loja
   tempoEntregaTexto: "", // ex.: "40 a 60 min" — vazio esconde
   pagamentos: [
-    { id: "pix", nome: "Pix", detalhe: "Pagamento na confirmação do pedido" },
-    { id: "dinheiro", nome: "Dinheiro", detalhe: "Pagamento na entrega", pedeTroco: true }
+    { id: "pix", nome: "Pix", detalhe: "Pagamento online" },
+    { id: "dinheiro", nome: "Dinheiro", detalhe: "Pagamento na entrega", pedeTroco: true },
+    { id: "cartao", nome: "Cartões", detalhe: "Pagamento na entrega" }
   ],
   creditoModelo: "Feito por projetostv",
 

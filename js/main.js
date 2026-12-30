@@ -134,16 +134,105 @@ function proximoNumero() {
   return n;
 }
 
-/* ---------- visual da loja ---------- */
+/* ---------- visual da loja: cores + temas claro/escuro ----------
+   primaria/secundaria são acentos e valem nos dois temas.
+   fundo/superficie/creme/textoSuave da loja pintam o tema
+   ESCURO; o CLARO (principal) usa a paleta creme/branco do
+   motor, ajustável em LOJA.coresClaras. */
 function aplicarCores() {
   const r = document.documentElement.style;
   const c = LOJA.cores || {};
-  if (c.fundo) r.setProperty("--fundo", c.fundo);
-  if (c.superficie) r.setProperty("--superficie", c.superficie);
   if (c.primaria) r.setProperty("--primaria", c.primaria);
   if (c.secundaria) r.setProperty("--secundaria", c.secundaria);
-  if (c.creme) r.setProperty("--creme", c.creme);
-  if (c.textoSuave) r.setProperty("--texto-suave", c.textoSuave);
+  if (c.fundo) r.setProperty("--escuro-fundo", c.fundo);
+  if (c.superficie) r.setProperty("--escuro-superficie", c.superficie);
+  if (c.creme) r.setProperty("--escuro-texto", c.creme);
+  if (c.textoSuave) r.setProperty("--escuro-texto-suave", c.textoSuave);
+  const cl = LOJA.coresClaras || {};
+  if (cl.fundo) r.setProperty("--claro-fundo", cl.fundo);
+  if (cl.superficie) r.setProperty("--claro-superficie", cl.superficie);
+  if (cl.texto) r.setProperty("--claro-texto", cl.texto);
+  if (cl.textoSuave) r.setProperty("--claro-texto-suave", cl.textoSuave);
+}
+
+/* tema: escolha salva no aparelho vence; senão o temaPadrao
+   da loja; padrão do modelo é o CLARO. O index já aplica antes
+   da pintura (sem flash); aqui só sincroniza botão/meta. */
+const CHAVE_TEMA = "modelo-pedidos:tema";
+function temaValido(t) { return (t === "claro" || t === "escuro") ? t : null; }
+function resolverTema(salvo, padraoLoja) {
+  return temaValido(salvo) || temaValido(padraoLoja) || "claro";
+}
+function proximoTema(atual) { return atual === "escuro" ? "claro" : "escuro"; }
+function temaAtual() {
+  return temaValido(document.documentElement.dataset.tema) || "claro";
+}
+function aplicarTema(tema, salvar) {
+  tema = temaValido(tema) || "claro";
+  document.documentElement.dataset.tema = tema;
+  const btn = $("#topo-tema");
+  if (btn) {
+    const rotulo = tema === "claro" ? "Ativar tema escuro" : "Ativar tema claro";
+    btn.setAttribute("aria-label", rotulo);
+    btn.title = rotulo;
+  }
+  const meta = $("#meta-tema");
+  if (meta) meta.setAttribute("content", tema === "claro" ? "#fff7ec" : "#17100c");
+  if (salvar) {
+    try { localStorage.setItem(CHAVE_TEMA, tema); } catch (e) {}
+  }
+  return tema;
+}
+function iniciarTema() {
+  let salvo = null;
+  try { salvo = localStorage.getItem(CHAVE_TEMA); } catch (e) {}
+  aplicarTema(resolverTema(salvo, LOJA.temaPadrao), false);
+}
+
+/* ---------- ícones do topo: busca / tema / compartilhar ---------- */
+function irParaBusca() {
+  const campo = $("#busca");
+  if (!campo) return;
+  const barra = campo.closest(".barra-busca");
+  const r = barra ? barra.getBoundingClientRect() : campo.getBoundingClientRect();
+  const visivel = r.top >= 0 && r.bottom <= window.innerHeight;
+  if (!visivel && barra) barra.scrollIntoView({ behavior: "smooth", block: "start" });
+  setTimeout(() => campo.focus({ preventScroll: true }), visivel ? 0 : 380);
+}
+function dadosCompartilhar(loja, url) {
+  loja = loja || LOJA;
+  return {
+    title: loja.nome || "Cardápio",
+    text: loja.slogan ? loja.nome + " — " + loja.slogan : (loja.nome || ""),
+    url: url
+  };
+}
+async function compartilharLoja() {
+  const dados = dadosCompartilhar(LOJA, window.location.href);
+  if (navigator.share) {
+    try { await navigator.share(dados); return; }
+    catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  try {
+    await navigator.clipboard.writeText(dados.url);
+    avisar("Link copiado");
+  } catch (e) {
+    const ta = document.createElement("textarea");
+    ta.value = dados.url;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); avisar("Link copiado"); }
+    catch (e2) { avisar(dados.url); }
+    ta.remove();
+  }
+}
+function ligarTopo() {
+  const busca = $("#topo-busca"), tema = $("#topo-tema"),
+        compartilhar = $("#topo-compartilhar");
+  if (busca) busca.addEventListener("click", irParaBusca);
+  if (tema) tema.addEventListener("click", () =>
+    aplicarTema(proximoTema(temaAtual()), true));
+  if (compartilhar) compartilhar.addEventListener("click", compartilharLoja);
 }
 
 function lojaAbertaAgora() {
@@ -193,7 +282,66 @@ function montarHero() {
     "<p>" + esc(LOJA.endereco) + "</p>" +
     "<p>" + esc(LOJA.horarioTexto) + " • WhatsApp " + esc(LOJA.whatsappTexto) + "</p>" +
     (LOJA.instagram ? '<p><a href="' + esc(LOJA.instagramUrl) + '" target="_blank" rel="noopener">' + esc(LOJA.instagram) + "</a></p>" : "") +
+    '<p><button type="button" class="rodape-mais-info" data-mais-info>ⓘ Mais informações</button></p>' +
     '<p class="credito">' + esc(LOJA.creditoModelo || "") + "</p>";
+}
+
+/* ---------- mais informações da loja ----------
+   Tudo vem da configuração da loja (banco ou loja.js);
+   seção sem dado configurado simplesmente não aparece. */
+function iconePagamento(p) {
+  return p.id === "pix" ? "⚡" : p.id === "dinheiro" ? "💵" : "💳";
+}
+function htmlMaisInformacoes(loja, aberta) {
+  loja = loja || LOJA;
+  if (aberta == null) aberta = lojaAbertaAgora();
+  const endereco = String(loja.endereco || "").trim();
+  const pagamentos = Array.isArray(loja.pagamentos) ? loja.pagamentos : [];
+  const whatsDigitos = String(loja.whatsapp || "").replace(/\D/g, "");
+  const handle = loja.instagram || loja.slug || "";
+  let html = '<div class="info-loja">' +
+    '<p class="info-nome">' + esc(loja.nome) + "</p>" +
+    (handle ? '<p class="info-handle">' + esc(handle) + "</p>" : "") +
+    "</div>";
+  html += '<section class="info-secao"><h3>Pedido mínimo</h3><p>' +
+    (Number(loja.pedidoMinimo) > 0 ? moeda(Number(loja.pedidoMinimo)) : "Sem pedido mínimo") +
+    "</p></section>";
+  html += '<section class="info-secao"><h3>Horário de atendimento</h3>' +
+    '<p class="info-status' + (aberta ? "" : " fechado") + '"><span class="ponto"></span>' +
+    (aberta ? "Aberto agora" : loja.fechadaManual ? "Pedidos pausados" : "Fechado no momento") + "</p>" +
+    (loja.horarioTexto ? "<p>" + esc(loja.horarioTexto) + "</p>" : "") +
+    "</section>";
+  if (pagamentos.length) {
+    html += '<section class="info-secao"><h3>Formas de pagamento</h3><ul class="info-pagamentos">' +
+      pagamentos.map(pg =>
+        "<li><span class=\"info-pag-icone\" aria-hidden=\"true\">" + iconePagamento(pg) + "</span>" +
+        "<span><strong>" + esc(pg.nome) + "</strong>" +
+        (pg.detalhe ? "<small>" + esc(pg.detalhe) + "</small>" : "") +
+        "</span></li>").join("") +
+      "</ul></section>";
+  }
+  if (endereco) {
+    const q = encodeURIComponent(endereco);
+    html += '<section class="info-secao"><h3>Endereço</h3><p>' + esc(endereco) + "</p>" +
+      '<iframe class="info-mapa" title="Mapa — ' + esc(loja.nome) + '" loading="lazy" ' +
+      'referrerpolicy="no-referrer-when-downgrade" allowfullscreen ' +
+      'src="https://www.google.com/maps?q=' + q + '&output=embed"></iframe>' +
+      '<a class="info-mapa-link" href="https://www.google.com/maps/search/?api=1&query=' + q +
+      '" target="_blank" rel="noopener">📍 Abrir no mapa</a></section>';
+  }
+  if (loja.whatsappTexto || whatsDigitos) {
+    html += '<section class="info-secao"><h3>WhatsApp</h3><p>' +
+      (whatsDigitos
+        ? '<a href="https://wa.me/' + whatsDigitos + '" target="_blank" rel="noopener">' +
+          esc(loja.whatsappTexto || loja.whatsapp) + "</a>"
+        : esc(loja.whatsappTexto)) +
+      "</p></section>";
+  }
+  return html;
+}
+function abrirMaisInformacoes() {
+  $("#info-conteudo").innerHTML = htmlMaisInformacoes();
+  abrirFolha("veu-info");
 }
 
 /* ---------- cardápio ---------- */
@@ -806,7 +954,11 @@ async function iniciar() {
   catch (e) { console.warn("[modelo-pedidos] Usando dados do loja.js:", e); }
   checkout.pagamento = (LOJA.pagamentos[0] || {}).id;
   aplicarCores();
+  iniciarTema();
   montarHero();
+  ligarTopo();
+  $$("[data-mais-info]").forEach(b =>
+    b.addEventListener("click", abrirMaisInformacoes));
   montarCardapio();
   ligarCardapio();
   atualizarBarra();
@@ -831,7 +983,8 @@ document.addEventListener("DOMContentLoaded", iniciar);
 /* exposto só pra teste automatizado da lógica de preço */
 if (typeof globalThis !== "undefined") {
   globalThis.__modeloPedidos = {
-    precoMontavel, calcularPrecoComOpcoes, precoMinimoItem,
-    minimoGrupo, maximoGrupo, selecoesPadrao
+    precoMontavel, calcularPrecoComOpcoes, precoMinimoItem, htmlMaisInformacoes,
+    minimoGrupo, maximoGrupo, selecoesPadrao,
+    resolverTema, proximoTema, dadosCompartilhar
   };
 }

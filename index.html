@@ -5,10 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Cardápio Digital</title>
 <meta name="description" content="Cardápio digital — monte seu pedido e envie pelo WhatsApp.">
+<meta name="theme-color" id="meta-tema" content="#fff7ec">
+<script src="js/loja.js?v=5"></script>
+<script>
+/* Tema antes da pintura (sem flash): escolha salva no aparelho
+   vence; senão vale o temaPadrao da loja (padrão: claro). */
+(function () {
+  var salvo = null;
+  try { salvo = localStorage.getItem("modelo-pedidos:tema"); } catch (e) {}
+  var padrao = (typeof LOJA !== "undefined" && LOJA.temaPadrao) || "claro";
+  var tema = (salvo === "claro" || salvo === "escuro") ? salvo
+    : (padrao === "escuro" ? "escuro" : "claro");
+  document.documentElement.dataset.tema = tema;
+})();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=3">
+<link rel="stylesheet" href="css/style.css?v=5">
 </head>
 <body>
 
@@ -17,12 +31,25 @@
 <header class="hero">
   <div class="hero-foto" id="hero-foto"></div>
   <div class="hero-veu"></div>
+  <div class="topo-acoes">
+    <button type="button" class="topo-botao" id="topo-busca" aria-label="Buscar no cardápio" title="Buscar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>
+    </button>
+    <button type="button" class="topo-botao" id="topo-tema" aria-label="Ativar tema escuro" title="Tema">
+      <svg class="icone-lua" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg>
+      <svg class="icone-sol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M19.4 4.6l-1.8 1.8M6.4 17.6l-1.8 1.8"/></svg>
+    </button>
+    <button type="button" class="topo-botao" id="topo-compartilhar" aria-label="Compartilhar cardápio" title="Compartilhar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="12" r="2.6"/><circle cx="17.5" cy="5.5" r="2.6"/><circle cx="17.5" cy="18.5" r="2.6"/><path d="M8.3 10.8 15.2 6.7M8.3 13.2l6.9 4.1"/></svg>
+    </button>
+  </div>
   <div class="hero-conteudo">
     <img class="hero-logo" id="hero-logo" alt="">
     <h1 class="hero-nome" id="hero-nome"></h1>
     <p class="hero-slogan" id="hero-slogan"></p>
     <div class="hero-status" id="hero-status"></div>
     <ul class="hero-info" id="hero-info"></ul>
+    <button type="button" class="hero-mais-info" data-mais-info>ⓘ Mais informações</button>
   </div>
 </header>
 
@@ -79,12 +106,19 @@
   </section>
 </div>
 
+<div class="veu" id="veu-info" hidden>
+  <section class="folha" role="dialog" aria-modal="true" aria-label="Mais informações da loja">
+    <button type="button" class="fechar" data-fechar="veu-info" aria-label="Fechar">×</button>
+    <h2 class="folha-titulo">Mais informações</h2>
+    <div id="info-conteudo"></div>
+  </section>
+</div>
+
 <div class="aviso" id="aviso" role="status" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="js/config-banco.js?v=3"></script>
-<script src="js/loja.js?v=3"></script>
 <script src="js/banco.js?v=3"></script>
-<script src="js/main.js?v=3"></script>
+<script src="js/main.js?v=5"></script>
 </body>
 </html>

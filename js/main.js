@@ -15,6 +15,106 @@ const semAcento = t => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, ""
 /* número que recebe os pedidos: demo = Tony, produção = loja */
 const whatsappPedidos = () => LOJA.demo ? LOJA.demoWhatsapp : LOJA.whatsapp;
 
+/* ---------- Pix online com taxa de serviço (split) ----------
+   Decisão do Tony (30/12/2026): no Pix ONLINE o cliente paga
+   R$ 1,00 a mais por pedido ("Taxa de serviço (Pix)") e esse
+   valor vai pro Tony via split do Mercado Pago. A taxa SÓ
+   existe com pixOnline ligado E pagamento Pix escolhido —
+   Pix manual, dinheiro e cartão nunca têm a taxa.           */
+const arredondarCentavos = v => Math.round((Number(v) || 0) * 100) / 100;
+function taxaServicoPixDe(loja, pagamentoId) {
+  loja = loja || LOJA;
+  if (!loja.pixOnline || pagamentoId !== "pix") return 0;
+  const taxa = loja.taxaServicoPix == null ? 1.00 : Number(loja.taxaServicoPix);
+  return taxa > 0 ? arredondarCentavos(taxa) : 0;
+}
+function calcularTotalPedido(subtotalValor, taxaEntrega, taxaServico) {
+  return arredondarCentavos(
+    (Number(subtotalValor) || 0) + (Number(taxaEntrega) || 0) +
+    (Number(taxaServico) || 0));
+}
+
+/* ---------- taxa de entrega por bairro ----------
+   loja.bairrosEntrega = [{ bairro: "São Gerardo", taxa: 4.00 }]
+   Com a lista preenchida, o cliente escolhe o bairro no checkout
+   e paga a taxa dele; "Outro bairro" = taxa a combinar (total
+   sem taxa, a loja confirma no WhatsApp). Lista vazia/ausente =
+   taxa fixa loja.taxaEntrega pra todo mundo (fallback).        */
+const BAIRRO_OUTRO = "__outro__";
+function bairrosEntregaDe(loja) {
+  loja = loja || LOJA;
+  if (!Array.isArray(loja.bairrosEntrega)) return [];
+  const vistos = new Set();
+  return loja.bairrosEntrega
+    .map(b => ({
+      bairro: String((b && b.bairro) || "").trim(),
+      taxa: arredondarCentavos(Math.max(0, Number(b && b.taxa) || 0))
+    }))
+    .filter(b => {
+      const chave = semAcento(b.bairro);
+      if (!b.bairro || vistos.has(chave)) return false;
+      vistos.add(chave);
+      return true;
+    });
+}
+/* selecao = nome do bairro da lista, BAIRRO_OUTRO, ou "" (nada).
+   Retorna { porBairro, bairro, taxa, aCombinar, valido } */
+function taxaEntregaDe(loja, selecao) {
+  loja = loja || LOJA;
+  const bairros = bairrosEntregaDe(loja);
+  if (!bairros.length) {
+    return { porBairro: false, bairro: "", aCombinar: false, valido: true,
+             taxa: arredondarCentavos(Math.max(0, Number(loja.taxaEntrega) || 0)) };
+  }
+  if (selecao === BAIRRO_OUTRO)
+    return { porBairro: true, bairro: "", taxa: 0, aCombinar: true, valido: true };
+  const achado = bairros.find(b => b.bairro === selecao) ||
+    bairros.find(b => semAcento(b.bairro) === semAcento(selecao || ""));
+  if (achado)
+    return { porBairro: true, bairro: achado.bairro, taxa: achado.taxa,
+             aCombinar: false, valido: true };
+  return { porBairro: true, bairro: "", taxa: 0, aCombinar: false, valido: false };
+}
+/* mensagem do pedido pro WhatsApp (função pura, testável) */
+function montarMensagemPedido(loja, pedido, numero) {
+  const linhasItens = pedido.itens.map(item =>
+    item.qtd + "x " + item.nome + " — " + item.detalhe + " — " +
+    moeda(item.precoUnit * item.qtd) +
+    (item.obs ? "\n   Obs.: " + item.obs : ""));
+  const icone = pedido.pagamentoId === "dinheiro" ? "💵 "
+    : pedido.pagamentoId === "pix" ? "⚡ " : "💳 ";
+  return [
+    "Olá, " + loja.nome + "! 🍕 Quero fazer um pedido:",
+    "",
+    "🧾 Pedido nº " + numero + (loja.demo ? " (demonstração)" : ""),
+    linhasItens.join("\n"),
+    "",
+    "Subtotal: " + moeda(pedido.subtotal),
+    pedido.entrega
+      ? (pedido.taxaACombinar
+        ? "🛵 Delivery — " + (pedido.bairro || "outro bairro") +
+          " (taxa de entrega a combinar — a loja confirma a taxa)\n📍 " + pedido.endereco
+        : "🛵 Delivery" + (pedido.bairro ? " — " + pedido.bairro : "") +
+          " (taxa " + moeda(pedido.taxa) + ")\n📍 " + pedido.endereco)
+      : "🏪 Retirada na loja",
+    pedido.taxaServico > 0
+      ? "Taxa de serviço (Pix): " + moeda(pedido.taxaServico) : "",
+    icone + pedido.pagamento +
+      (pedido.pagamentoId === "dinheiro"
+        ? (pedido.troco
+          ? " (troco para R$ " + String(pedido.troco).replace(/^R\$\s*/i, "") + ")"
+          : " (não precisa de troco)")
+        : "") +
+      (pedido.pagamentoStatus === "pago" ? " (pago online ✓)" : ""),
+    pedido.obsGeral ? "📝 Obs.: " + pedido.obsGeral : "",
+    "👤 " + pedido.nome + " • " + pedido.whats,
+    "",
+    "Total: " + moeda(pedido.total) +
+      (pedido.entrega && pedido.taxaACombinar
+        ? " + taxa de entrega a combinar" : "")
+  ].filter(Boolean).join("\n");
+}
+
 /* preço de item montável: 1 sabor = preço dele; 2 = média */
 function precoMontavel(sabores) {
   if (!sabores.length) return 0;
@@ -282,7 +382,7 @@ function montarHero() {
     "<p>" + esc(LOJA.endereco) + "</p>" +
     "<p>" + esc(LOJA.horarioTexto) + " • WhatsApp " + esc(LOJA.whatsappTexto) + "</p>" +
     (LOJA.instagram ? '<p><a href="' + esc(LOJA.instagramUrl) + '" target="_blank" rel="noopener">' + esc(LOJA.instagram) + "</a></p>" : "") +
-    '<p><button type="button" class="rodape-mais-info" data-mais-info>ⓘ Mais informações</button></p>' +
+    '<p><button type="button" class="rodape-mais-info" data-mais-info><svg class="icone-solido" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.2 8h2.4v7h-2.4v-7zm1.2-4.2a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/></svg> Mais informações</button></p>' +
     '<p class="credito">' + esc(LOJA.creditoModelo || "") + "</p>";
 }
 
@@ -311,6 +411,17 @@ function htmlMaisInformacoes(loja, aberta) {
     (aberta ? "Aberto agora" : loja.fechadaManual ? "Pedidos pausados" : "Fechado no momento") + "</p>" +
     (loja.horarioTexto ? "<p>" + esc(loja.horarioTexto) + "</p>" : "") +
     "</section>";
+  const bairros = bairrosEntregaDe(loja);
+  if (bairros.length) {
+    html += '<section class="info-secao"><h3>Bairros atendidos</h3>' +
+      '<ul class="info-bairros">' +
+      bairros.map(b =>
+        "<li><span>" + esc(b.bairro) + "</span><strong>" +
+        moeda(b.taxa) + "</strong></li>").join("") +
+      "</ul>" +
+      '<p class="info-nota">Outro bairro? A taxa de entrega é ' +
+      "combinada com a loja na confirmação do pedido.</p></section>";
+  }
   if (pagamentos.length) {
     html += '<section class="info-secao"><h3>Formas de pagamento</h3><ul class="info-pagamentos">' +
       pagamentos.map(pg =>
@@ -707,6 +818,7 @@ function desenharCarrinho() {
   }
   const sub = subtotal();
   const falta = LOJA.pedidoMinimo - sub;
+  const porBairro = bairrosEntregaDe(LOJA).length > 0;
   el.innerHTML =
     carrinho.map((item, i) =>
       '<div class="item-carrinho">' +
@@ -722,14 +834,20 @@ function desenharCarrinho() {
       '<button type="button" class="remover" data-remover="' + i + '">Remover</button>' +
       "</div></div>").join("") +
     '<div class="resumo"><div><span>Subtotal</span><span>' + moeda(sub) + "</span></div>" +
-    "<div><span>Taxa de entrega</span><span>" + moeda(LOJA.taxaEntrega) + "</span></div>" +
-    '<div class="total"><span>Total com entrega</span><span>' + moeda(sub + LOJA.taxaEntrega) + "</span></div></div>" +
+    (porBairro
+      ? "<div><span>Taxa de entrega</span><span>por bairro</span></div>" +
+        '<div class="total"><span>Subtotal</span><span>' + moeda(sub) + "</span></div></div>" +
+        '<p class="alerta-minimo">🛵 A taxa de entrega é por bairro — ' +
+        "você escolhe o seu na próxima tela.</p>"
+      : "<div><span>Taxa de entrega</span><span>" + moeda(LOJA.taxaEntrega) + "</span></div>" +
+        '<div class="total"><span>Total com entrega</span><span>' + moeda(sub + LOJA.taxaEntrega) + "</span></div></div>") +
     (falta > 0
       ? '<p class="alerta-minimo">Pedido mínimo de ' + moeda(LOJA.pedidoMinimo) +
         " — faltam <strong>" + moeda(falta) + "</strong> pra fechar.</p>"
       : "") +
     '<button type="button" class="botao-principal" id="ir-checkout"' + (falta > 0 ? " disabled" : "") + ">" +
-      "<span>Continuar</span><span class=\"valor\">" + moeda(sub + LOJA.taxaEntrega) + "</span></button>" +
+      "<span>Continuar</span><span class=\"valor\">" +
+      moeda(porBairro ? sub : sub + LOJA.taxaEntrega) + "</span></button>" +
     '<button type="button" class="botao-secundario" id="continuar-comprando">Continuar comprando</button>';
 
   $$("[data-mais]", el).forEach(b => b.addEventListener("click", () => {
@@ -755,12 +873,17 @@ function desenharCarrinho() {
 }
 
 /* ---------- checkout ---------- */
-let checkout = { entrega: true, pagamento: null };
+let checkout = { entrega: true, pagamento: null, bairro: "" };
 
 function desenharCheckout() {
   const sub = subtotal();
-  const taxa = checkout.entrega ? LOJA.taxaEntrega : 0;
+  const bairros = bairrosEntregaDe(LOJA);
+  const entregaInfo = taxaEntregaDe(LOJA, checkout.bairro);
+  const taxa = checkout.entrega ? entregaInfo.taxa : 0;
   const pag = LOJA.pagamentos.find(p => p.id === checkout.pagamento) || {};
+  /* taxa de serviço só no Pix online (transparente no resumo) */
+  const taxaServico = taxaServicoPixDe(LOJA, checkout.pagamento);
+  const total = calcularTotalPedido(sub, taxa, taxaServico);
   $("#checkout-conteudo").innerHTML =
     '<span class="rotulo">Seus dados</span>' +
     '<div class="grade-campos">' +
@@ -769,17 +892,39 @@ function desenharCheckout() {
     "</div>" +
     '<span class="rotulo">Como quer receber?</span><div class="opcoes">' +
       '<button type="button" class="opcao' + (checkout.entrega ? " selecionada" : "") + '" data-receber="entrega">' +
-        "<strong>🛵 Delivery</strong><small>Taxa " + moeda(LOJA.taxaEntrega) + "</small></button>" +
+        "<strong>🛵 Delivery</strong><small>" +
+        (bairros.length ? "Taxa por bairro" : "Taxa " + moeda(LOJA.taxaEntrega)) +
+        "</small></button>" +
       '<button type="button" class="opcao' + (!checkout.entrega ? " selecionada" : "") + '" data-receber="retirada">' +
         "<strong>🏪 Retirada</strong><small>Sem taxa, pega na loja</small></button>" +
     "</div>" +
     (checkout.entrega
       ? '<span class="rotulo">Endereço de entrega</span>' +
         '<input class="campo" id="ck-rua" placeholder="Rua e número *" autocomplete="street-address" style="margin-bottom:10px">' +
-        '<div class="grade-campos">' +
-          '<input class="campo" id="ck-bairro" placeholder="Bairro *">' +
-          '<input class="campo" id="ck-referencia" placeholder="Referência (opcional)">' +
-        "</div>"
+        (bairros.length
+          ? '<label class="rotulo" for="ck-bairro-select">Bairro *</label>' +
+            '<select class="campo" id="ck-bairro-select" style="margin-bottom:10px">' +
+              '<option value=""' + (!checkout.bairro ? " selected" : "") +
+                ">Selecione o bairro…</option>" +
+              bairros.map(b =>
+                '<option value="' + esc(b.bairro) + '"' +
+                (checkout.bairro === b.bairro ? " selected" : "") + ">" +
+                esc(b.bairro) + " — taxa " + moeda(b.taxa) + "</option>").join("") +
+              '<option value="' + BAIRRO_OUTRO + '"' +
+              (checkout.bairro === BAIRRO_OUTRO ? " selected" : "") +
+              ">Outro bairro — taxa a combinar</option>" +
+            "</select>" +
+            (checkout.bairro === BAIRRO_OUTRO
+              ? '<input class="campo" id="ck-bairro" placeholder="Qual é o bairro? *" style="margin-bottom:10px">' +
+                '<p class="alerta-minimo">🛵 Seu bairro não está na lista: o total abaixo ' +
+                "está <strong>sem a taxa de entrega</strong> — a loja confirma a taxa " +
+                "na confirmação do pedido.</p>"
+              : "") +
+            '<input class="campo" id="ck-referencia" placeholder="Referência (opcional)">'
+          : '<div class="grade-campos">' +
+              '<input class="campo" id="ck-bairro" placeholder="Bairro *">' +
+              '<input class="campo" id="ck-referencia" placeholder="Referência (opcional)">' +
+            "</div>")
       : "") +
     '<span class="rotulo">Pagamento</span><div class="opcoes">' +
       LOJA.pagamentos.map(p =>
@@ -792,15 +937,38 @@ function desenharCheckout() {
       ? '<label class="rotulo" for="ck-troco">Precisa de troco pra quanto?</label>' +
         '<input class="campo" id="ck-troco" placeholder="Ex.: 50,00 (vazio = não precisa)" inputmode="decimal">'
       : "") +
+    (taxaServico > 0 || (LOJA.pixOnline && checkout.pagamento === "pix")
+      ? '<label class="rotulo" for="ck-email">Seu e-mail (pro Pix online) *</label>' +
+        '<input class="campo" id="ck-email" placeholder="voce@email.com" type="email" autocomplete="email">' +
+        '<p class="alerta-minimo">⚡ Pix online: na próxima tela aparece o QR Code ' +
+        "pra pagar aqui no site, com confirmação automática.</p>"
+      : "") +
     '<label class="rotulo" for="ck-obs">Observação do pedido</label>' +
     '<textarea class="campo" id="ck-obs" placeholder="Algo mais que a loja precise saber?"></textarea>' +
     '<p class="erro-texto" id="ck-erro" hidden></p>' +
     '<div class="resumo"><div><span>Subtotal</span><span>' + moeda(sub) + "</span></div>" +
-    "<div><span>" + (checkout.entrega ? "Taxa de entrega" : "Retirada") + "</span><span>" +
-      (checkout.entrega ? moeda(taxa) : "Grátis") + "</span></div>" +
-    '<div class="total"><span>Total</span><span>' + moeda(sub + taxa) + "</span></div></div>" +
+    "<div><span>" +
+      (!checkout.entrega ? "Retirada"
+        : entregaInfo.aCombinar ? "Taxa de entrega"
+        : entregaInfo.bairro ? "Taxa de entrega (" + esc(entregaInfo.bairro) + ")"
+        : "Taxa de entrega") +
+      "</span><span>" +
+      (!checkout.entrega ? "Grátis"
+        : entregaInfo.aCombinar ? "a combinar"
+        : !entregaInfo.valido ? "escolha o bairro"
+        : moeda(taxa)) +
+      "</span></div>" +
+    (taxaServico > 0
+      ? "<div><span>Taxa de serviço (Pix)</span><span>" + moeda(taxaServico) + "</span></div>"
+      : "") +
+    '<div class="total"><span>' +
+      (checkout.entrega && entregaInfo.aCombinar
+        ? "Total (sem a taxa de entrega)" : "Total") +
+      '</span><span>' + moeda(total) + "</span></div></div>" +
     '<button type="button" class="botao-principal" id="ck-enviar">' +
-      "<span>Enviar pedido no WhatsApp</span><span class=\"valor\">" + moeda(sub + taxa) + "</span></button>" +
+      "<span>" + (LOJA.pixOnline && checkout.pagamento === "pix"
+        ? "Pagar com Pix" : "Enviar pedido no WhatsApp") +
+      "</span><span class=\"valor\">" + moeda(total) + "</span></button>" +
     (LOJA.demo ? '<p class="alerta-minimo">Demonstração: este pedido de teste vai pro WhatsApp do Tony, não pra loja.</p>' : "");
 
   $$("[data-receber]", $("#checkout-conteudo")).forEach(b =>
@@ -815,13 +983,19 @@ function desenharCheckout() {
       checkout.pagamento = b.dataset.pagamento;
       desenharCheckout(); restaurarCheckout();
     }));
+  const selBairro = $("#ck-bairro-select");
+  if (selBairro) selBairro.addEventListener("change", () => {
+    guardarCheckout();
+    checkout.bairro = selBairro.value;
+    desenharCheckout(); restaurarCheckout();
+  });
   $("#ck-enviar").addEventListener("click", enviarPedido);
 }
 
 /* guarda o que já foi digitado ao trocar entrega/pagamento */
 let checkoutGuardado = {};
 function guardarCheckout() {
-  ["ck-nome", "ck-whats", "ck-rua", "ck-bairro", "ck-referencia", "ck-troco", "ck-obs"]
+  ["ck-nome", "ck-whats", "ck-rua", "ck-bairro", "ck-referencia", "ck-troco", "ck-obs", "ck-email"]
     .forEach(id => { const el = $("#" + id); if (el) checkoutGuardado[id] = el.value; });
 }
 function restaurarCheckout() {
@@ -835,17 +1009,28 @@ async function enviarPedido() {
   const nome = ($("#ck-nome").value || "").trim();
   const whats = ($("#ck-whats").value || "").replace(/\D/g, "");
   const rua = $("#ck-rua") ? $("#ck-rua").value.trim() : "";
-  const bairro = $("#ck-bairro") ? $("#ck-bairro").value.trim() : "";
+  const entregaInfo = taxaEntregaDe(LOJA, checkout.bairro);
+  const bairroDigitado = $("#ck-bairro") ? $("#ck-bairro").value.trim() : "";
+  /* bairro do pedido: o da lista escolhida, ou o digitado em
+     "Outro bairro" / no campo livre da taxa fixa */
+  const bairro = entregaInfo.bairro || bairroDigitado;
   const referencia = $("#ck-referencia") ? $("#ck-referencia").value.trim() : "";
   const troco = $("#ck-troco") ? $("#ck-troco").value.trim() : "";
+  const clienteEmail = $("#ck-email") ? $("#ck-email").value.trim() : "";
   const obsGeral = $("#ck-obs").value.trim();
   const erro = $("#ck-erro");
+  const pixOnline = !!(LOJA.pixOnline && checkout.pagamento === "pix");
 
   const faltando = [];
   if (!nome) faltando.push("seu nome");
   if (whats.length < 10) faltando.push("seu WhatsApp com DDD");
+  if (pixOnline && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clienteEmail))
+    faltando.push("seu e-mail (pro Pix online)");
   if (checkout.entrega && !rua) faltando.push("rua e número");
-  if (checkout.entrega && !bairro) faltando.push("bairro");
+  if (checkout.entrega && entregaInfo.porBairro && !entregaInfo.valido)
+    faltando.push("escolher o bairro na lista");
+  else if (checkout.entrega && !bairro)
+    faltando.push(entregaInfo.aCombinar ? "qual é o bairro" : "bairro");
   if (!carrinho.length) faltando.push("itens no pedido");
   if (pedidosPausados()) faltando.push("a loja reabrir os pedidos (pausados no momento)");
   if (subtotal() < LOJA.pedidoMinimo) faltando.push("atingir o pedido mínimo de " + moeda(LOJA.pedidoMinimo));
@@ -857,8 +1042,10 @@ async function enviarPedido() {
   erro.hidden = true;
 
   const sub = subtotal();
-  const taxa = checkout.entrega ? LOJA.taxaEntrega : 0;
-  const total = sub + taxa;
+  const taxa = checkout.entrega ? entregaInfo.taxa : 0;
+  const taxaACombinar = !!(checkout.entrega && entregaInfo.aCombinar);
+  const taxaServico = taxaServicoPixDe(LOJA, checkout.pagamento);
+  const total = calcularTotalPedido(sub, taxa, taxaServico);
   const pag = LOJA.pagamentos.find(p => p.id === checkout.pagamento) || {};
   const endereco = checkout.entrega
     ? rua + " - " + bairro + (referencia ? " (ref.: " + referencia + ")" : "")
@@ -867,51 +1054,139 @@ async function enviarPedido() {
   const pedidoBase = {
     data: new Date().toISOString(), status: 0, // 0 = Pedido recebido
     itens: carrinho.map(i => ({ nome: i.nome, detalhe: i.detalhe, obs: i.obs, qtd: i.qtd, precoUnit: i.precoUnit })),
-    subtotal: sub, taxa, total, entrega: checkout.entrega, endereco,
-    pagamento: pag.nome, pagamentoId: pag.id, troco, obsGeral, nome, whats
+    subtotal: sub, taxa, taxaServico, total, entrega: checkout.entrega, endereco,
+    bairro: checkout.entrega ? bairro : "", taxaACombinar,
+    pagamento: pag.nome, pagamentoId: pag.id, troco, obsGeral, nome, whats,
+    clienteEmail,
+    pagamentoStatus: pixOnline ? "aguardando" : ""
   };
   /* com banco ligado, grava o pedido e usa o número oficial;
      sem banco (ou se falhar), número local do aparelho */
   let numero = null;
+  let gravouNoBanco = false;
   try {
     numero = await BancoPedidos.gravarPedidoBanco(LOJA, pedidoBase);
+    gravouNoBanco = !!numero;
   } catch (e) {
     console.warn("[modelo-pedidos] Não deu pra gravar o pedido no banco:", e);
   }
   if (!numero) numero = proximoNumero();
 
-  const linhasItens = carrinho.map(item =>
-    item.qtd + "x " + item.nome + " — " + item.detalhe + " — " + moeda(item.precoUnit * item.qtd) +
-    (item.obs ? "\n   Obs.: " + item.obs : ""));
-
-  const mensagem = [
-    "Olá, " + LOJA.nome + "! 🍕 Quero fazer um pedido:",
-    "",
-    "🧾 Pedido nº " + numero + (LOJA.demo ? " (demonstração)" : ""),
-    linhasItens.join("\n"),
-    "",
-    "Subtotal: " + moeda(sub),
-    checkout.entrega
-      ? "🛵 Delivery (taxa " + moeda(taxa) + ")\n📍 " + endereco
-      : "🏪 Retirada na loja",
-    (pag.id === "dinheiro" ? "💵 " : pag.id === "pix" ? "⚡ " : "💳 ") + pag.nome +
-      (pag.id === "dinheiro"
-        ? (troco ? " (troco para R$ " + troco.replace(/^R\$\s*/i, "") + ")" : " (não precisa de troco)")
-        : ""),
-    obsGeral ? "📝 Obs.: " + obsGeral : "",
-    "👤 " + nome + " • " + whats,
-    "",
-    "Total: " + moeda(total)
-  ].filter(Boolean).join("\n");
-
   salvarPedido(Object.assign({ numero }, pedidoBase));
-
   carrinho = [];
   checkoutGuardado = {};
+  checkout.bairro = "";
   atualizarBarra();
   fecharFolha("veu-checkout");
+
+  /* Pix online: tenta criar o pagamento na Edge Function e mostra
+     o QR Code. Se qualquer coisa falhar (função não publicada,
+     loja não conectada, pedido fora do banco...), cai pro fluxo
+     de sempre: pedido no WhatsApp, sem travar nada. */
+  if (pixOnline && gravouNoBanco) {
+    try {
+      const pagamento = await BancoPedidos.criarPagamentoPix(LOJA, numero);
+      abrirTelaPix(numero, pedidoBase, pagamento);
+      avisar("Pedido nº " + numero + " criado — pague o Pix pra confirmar ✓");
+      return;
+    } catch (e) {
+      console.warn("[modelo-pedidos] Pix online indisponível, " +
+        "seguindo pelo WhatsApp:", e);
+    }
+  }
+
+  const mensagem = montarMensagemPedido(LOJA, pedidoBase, numero);
   window.open("https://wa.me/" + whatsappPedidos() + "?text=" + encodeURIComponent(mensagem), "_blank");
   avisar("Pedido nº " + numero + " salvo em Meus pedidos ✓");
+}
+
+/* ---------- tela do Pix online (QR Code) ----------
+   Só aparece com pixOnline ligado E a Edge Function respondendo.
+   Fica consultando o status; quando o webhook do Mercado Pago
+   confirmar, mostra "pago" e libera o envio pro WhatsApp.     */
+let pixAtual = null; // { numero, pedido, timer }
+
+function atualizarPedidoLocal(numero, mudancas) {
+  const pedidos = lerPedidos();
+  let mudou = false;
+  pedidos.forEach(p => {
+    if (p.numero === numero) { Object.assign(p, mudancas); mudou = true; }
+  });
+  if (mudou) localStorage.setItem(chavePedidos(), JSON.stringify(pedidos));
+}
+
+function abrirTelaPix(numero, pedido, pagamento) {
+  pararConsultaPix();
+  pixAtual = { numero, pedido, timer: null, pago: false };
+  desenharTelaPix(pagamento);
+  abrirFolha("veu-pix");
+  pixAtual.timer = setInterval(consultarStatusPix, 4000);
+}
+
+function pararConsultaPix() {
+  if (pixAtual && pixAtual.timer) clearInterval(pixAtual.timer);
+  if (pixAtual) pixAtual.timer = null;
+}
+
+async function consultarStatusPix() {
+  if (!pixAtual || pixAtual.pago) return;
+  try {
+    const r = await BancoPedidos.statusPagamentoPix(LOJA, pixAtual.numero);
+    if (r && r.pagamentoStatus === "pago") {
+      pixAtual.pago = true;
+      pararConsultaPix();
+      pixAtual.pedido.pagamentoStatus = "pago";
+      atualizarPedidoLocal(pixAtual.numero, { pagamentoStatus: "pago" });
+      desenharTelaPix(null);
+      avisar("Pix confirmado ✓ Pedido nº " + pixAtual.numero + " pago!");
+    }
+  } catch (e) { /* segue aguardando; o botão do WhatsApp continua lá */ }
+}
+
+function desenharTelaPix(pagamento) {
+  const { numero, pedido, pago } = pixAtual;
+  const mensagem = montarMensagemPedido(LOJA, pedido, numero);
+  const linkWhats = "https://wa.me/" + whatsappPedidos() +
+    "?text=" + encodeURIComponent(mensagem);
+  $("#pix-conteudo").innerHTML = pago
+    ? '<div class="pix-pago"><span class="grande">✅</span>' +
+      "<strong>Pagamento confirmado!</strong>" +
+      "<p>Pedido nº " + numero + " pago no Pix: " + moeda(pedido.total) + ".</p>" +
+      '<a class="botao-principal pix-botao" href="' + linkWhats +
+      '" target="_blank" rel="noopener"><span>Enviar pedido no WhatsApp</span></a>' +
+      '<button type="button" class="botao-secundario" data-fechar="veu-pix">Fechar</button></div>'
+    : '<p class="pix-instrucao">Escaneie o QR Code ou copie o código abaixo ' +
+      "no app do seu banco pra pagar <strong>" + moeda(pedido.total) + "</strong> " +
+      "(pedido nº " + numero + ").</p>" +
+      (pagamento && pagamento.qrCodeBase64
+        ? '<img class="pix-qr" alt="QR Code do Pix" src="data:image/png;base64,' +
+          esc(pagamento.qrCodeBase64) + '">'
+        : "") +
+      (pagamento && pagamento.qrCode
+        ? '<label class="rotulo" for="pix-copia">Pix copia e cola</label>' +
+          '<textarea class="campo pix-copia" id="pix-copia" readonly rows="3">' +
+          esc(pagamento.qrCode) + "</textarea>" +
+          '<button type="button" class="botao-secundario" id="pix-copiar">Copiar código Pix</button>'
+        : "") +
+      '<p class="pix-aguardando"><span class="ponto"></span> Aguardando confirmação do pagamento…</p>' +
+      '<p class="alerta-minimo">Pagou e não confirmou aqui? Sem problema: ' +
+      "envie o pedido no WhatsApp que a loja confere.</p>" +
+      '<a class="botao-secundario pix-botao" href="' + linkWhats +
+      '" target="_blank" rel="noopener">Enviar pedido no WhatsApp</a>';
+  const copiar = $("#pix-copiar");
+  if (copiar) copiar.addEventListener("click", async () => {
+    const campo = $("#pix-copia");
+    try {
+      await navigator.clipboard.writeText(campo.value);
+      avisar("Código Pix copiado ✓");
+    } catch (e) {
+      campo.select();
+      try { document.execCommand("copy"); avisar("Código Pix copiado ✓"); }
+      catch (e2) { avisar("Segure no código pra copiar"); }
+    }
+  });
+  $$("[data-fechar]", $("#pix-conteudo")).forEach(b =>
+    b.addEventListener("click", () => { pararConsultaPix(); fecharFolha(b.dataset.fechar); }));
 }
 
 /* ---------- meus pedidos ---------- */
@@ -939,8 +1214,17 @@ function desenharPedidos() {
       '<span class="pedido-data">' + data + "</span></div>" +
       '<p class="pedido-itens">' + itens + "</p>" +
       '<p class="pedido-itens">' + (p.entrega ? "🛵 Delivery • " + esc(p.endereco) : "🏪 Retirada na loja") +
-      " • " + esc(p.pagamento) + "</p>" +
-      '<span class="pedido-total">Total ' + moeda(p.total) + "</span>" +
+      " • " + esc(p.pagamento) +
+      (p.pagamentoStatus === "pago" ? " (pago online ✓)"
+        : p.pagamentoStatus === "aguardando" ? " (aguardando pagamento)" : "") +
+      (p.entrega
+        ? "<br>Taxa de entrega" + (p.bairro ? " (" + esc(p.bairro) + ")" : "") +
+          ": " + (p.taxaACombinar ? "a combinar com a loja" : moeda(p.taxa || 0))
+        : "") +
+      (p.taxaServico > 0 ? "<br>Taxa de serviço (Pix): " + moeda(p.taxaServico) : "") +
+      "</p>" +
+      '<span class="pedido-total">Total ' + moeda(p.total) +
+      (p.entrega && p.taxaACombinar ? " + taxa a combinar" : "") + "</span>" +
       '<div class="linha-status">' + etapas + "</div>" +
       '<a class="botao-whats" href="https://wa.me/' + whatsappPedidos() +
       "?text=" + encodeURIComponent("Olá, " + LOJA.nome + "! Sobre meu pedido nº " + p.numero + "...") +
@@ -963,7 +1247,10 @@ async function iniciar() {
   ligarCardapio();
   atualizarBarra();
   $$("[data-fechar]").forEach(b =>
-    b.addEventListener("click", () => fecharFolha(b.dataset.fechar)));
+    b.addEventListener("click", () => {
+      if (b.dataset.fechar === "veu-pix") pararConsultaPix();
+      fecharFolha(b.dataset.fechar);
+    }));
   $$(".veu").forEach(veu =>
     veu.addEventListener("click", e => { if (e.target === veu) fecharFolha(veu.id); }));
   document.addEventListener("keydown", e => {
@@ -985,6 +1272,8 @@ if (typeof globalThis !== "undefined") {
   globalThis.__modeloPedidos = {
     precoMontavel, calcularPrecoComOpcoes, precoMinimoItem, htmlMaisInformacoes,
     minimoGrupo, maximoGrupo, selecoesPadrao,
-    resolverTema, proximoTema, dadosCompartilhar
+    resolverTema, proximoTema, dadosCompartilhar,
+    taxaServicoPixDe, calcularTotalPedido, montarMensagemPedido,
+    bairrosEntregaDe, taxaEntregaDe, BAIRRO_OUTRO
   };
 }

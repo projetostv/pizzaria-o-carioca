@@ -63,13 +63,42 @@ const LOJA = {
 
   /* ---------- PEDIDO ---------- */
   pedidoMinimo: 10.00,
-  taxaEntrega: 4.00, // valor de exemplo, confirmar com a loja
+  /* Taxa de entrega POR BAIRRO: cada bairro atendido com a taxa
+     dele. No checkout o cliente escolhe o bairro numa lista e a
+     taxa entra no total; bairro fora da lista = "Outro bairro —
+     taxa a combinar" (a loja confirma a taxa no WhatsApp).
+     ⚠️ Só o São Gerardo está confirmado (R$ 4,00, do pedido real
+     do Tony) — completar os outros bairros/taxas com a casa,
+     aqui ou no painel (aba Loja). NÃO inventar bairro nem taxa. */
+  bairrosEntrega: [
+    { bairro: "São Gerardo", taxa: 4.00 }
+    // { bairro: "Nome do bairro", taxa: 0.00 }, // completar com a casa
+  ],
+  /* Taxa FIXA (fallback): só vale pra loja que cobra o mesmo pra
+     todo bairro — ou seja, quando bairrosEntrega estiver vazio.
+     Com a lista acima preenchida, ela não é usada no checkout. */
+  taxaEntrega: 4.00,
   tempoEntregaTexto: "", // ex.: "40 a 60 min" — vazio esconde
   pagamentos: [
     { id: "pix", nome: "Pix", detalhe: "Pagamento online" },
     { id: "dinheiro", nome: "Dinheiro", detalhe: "Pagamento na entrega", pedeTroco: true },
     { id: "cartao", nome: "Cartões", detalhe: "Pagamento na entrega" }
   ],
+
+  /* ---------- PIX ONLINE COM SPLIT (Mercado Pago) ----------
+     pixOnline: false = Pix MANUAL (como hoje: cliente paga na
+       confirmação e manda o comprovante). É o padrão.
+     pixOnline: true  = cliente paga o Pix direto no site (QR
+       Code), com confirmação automática, e paga taxaServicoPix
+       a mais como "Taxa de serviço (Pix)" — esse valor vai pro
+       Tony via split (application_fee) do Mercado Pago.
+     ⚠️ Só ligue DEPOIS de seguir banco/PIX-ONLINE-GUIA.md
+     (conta/app no Mercado Pago, SQL banco/pix-online.sql,
+     secrets no Supabase e loja conectada). Sem isso, deixe
+     false. Dá pra ligar/desligar e editar a taxa no painel
+     (aba Loja), quando o banco estiver ligado.              */
+  pixOnline: false,
+  taxaServicoPix: 1.00, // R$ por pedido no Pix online (cliente paga)
   creditoModelo: "Feito por projetostv",
 
   /* ---------- CARDÁPIO ----------

@@ -58,7 +58,9 @@ function lojaNova(nome, slug) {
     horarioTexto: "", horarios: B.horariosPadrao(LOJA),
     diasAbertos: [0, 2, 3, 4, 5, 6], horaAbre: 18, horaFecha: 23,
     aceitarForaDoHorario: false, fechadaManual: false,
-    pedidoMinimo: 0, taxaEntrega: 0, tempoEntregaTexto: "",
+    pedidoMinimo: 0, taxaEntrega: 0, bairrosEntrega: [],
+    tempoEntregaTexto: "",
+    pixOnline: false, taxaServicoPix: 1.00,
     pagamentos: [
       { id: "pix", nome: "Pix", detalhe: "Pagamento na confirmação do pedido" },
       { id: "dinheiro", nome: "Dinheiro", detalhe: "Pagamento na entrega", pedeTroco: true }
@@ -80,9 +82,12 @@ function pedidosDemo(slug) {
     numero: p.numero, data: p.data,
     status: B.STATUS[Math.min(p.status || 0, 4)].id,
     cliente: p.nome || "", whats: p.whats || "",
-    itens: p.itens || [], subtotal: p.subtotal, taxa: p.taxa, total: p.total,
+    itens: p.itens || [], subtotal: p.subtotal, taxa: p.taxa,
+    taxaServico: p.taxaServico || 0, total: p.total,
     entrega: p.entrega, endereco: p.endereco || "",
+    bairro: p.bairro || "", taxaACombinar: !!p.taxaACombinar,
     pagamento: p.pagamento || "", troco: p.troco || "",
+    pagamentoStatus: p.pagamentoStatus || "",
     obsGeral: p.obsGeral || "", _local: p
   }));
 }
@@ -119,8 +124,11 @@ async function carregarPedidosBanco(sb, lojaId) {
     numero: p.id, data: p.created_at, status: p.status,
     cliente: p.cliente_nome || "", whats: p.cliente_whatsapp || "",
     itens: p.itens || [], subtotal: Number(p.subtotal), taxa: Number(p.taxa),
+    taxaServico: Number(p.taxa_servico || 0),
     total: Number(p.total), entrega: p.entrega, endereco: p.endereco || "",
+    bairro: p.bairro || "", taxaACombinar: !!p.taxa_a_combinar,
     pagamento: p.pagamento || "", troco: p.troco || "",
+    pagamentoStatus: p.pagamento_status || "",
     obsGeral: p.observacao || ""
   }));
 }
@@ -189,11 +197,20 @@ function mensagemStatus(pedido) {
     "Pedido nº " + pedido.numero + " — " + loja.nome,
     itens,
     pedido.entrega
-      ? "🛵 Delivery (taxa " + moeda(pedido.taxa) + ")\n📍 " + pedido.endereco
+      ? (pedido.taxaACombinar
+        ? "🛵 Delivery — " + (pedido.bairro || "outro bairro") +
+          " (taxa de entrega a combinar)\n📍 " + pedido.endereco
+        : "🛵 Delivery" + (pedido.bairro ? " — " + pedido.bairro : "") +
+          " (taxa " + moeda(pedido.taxa) + ")\n📍 " + pedido.endereco)
       : "🏪 Retirada na loja",
+    pedido.taxaServico > 0
+      ? "Taxa de serviço (Pix): " + moeda(pedido.taxaServico) : "",
     "Pagamento: " + pedido.pagamento +
+      (pedido.pagamentoStatus === "pago" ? " (pago online ✓)" : "") +
       (pedido.troco ? " (troco para R$ " + String(pedido.troco).replace(/^R\$\s*/i, "") + ")" : ""),
-    "Total: " + moeda(pedido.total)
+    "Total: " + moeda(pedido.total) +
+      (pedido.entrega && pedido.taxaACombinar
+        ? " + taxa de entrega a combinar" : "")
   ].filter(Boolean).join("\n");
 }
 function desenharPedidos() {
@@ -226,14 +243,24 @@ function desenharPedidos() {
         '<div class="g-pedido-meta">' +
           "<span>👤 " + esc(p.cliente || "Cliente") +
             (p.whats ? " • " + esc(p.whats) : "") + "</span>" +
-          "<span>" + (p.entrega ? "🛵 Delivery • " + esc(p.endereco) : "🏪 Retirada na loja") + "</span>" +
+          "<span>" + (p.entrega
+            ? "🛵 Delivery" + (p.bairro ? " • " + esc(p.bairro) : "") +
+              " • " + esc(p.endereco) +
+              (p.taxaACombinar ? " • ⚠️ taxa de entrega a combinar" : "")
+            : "🏪 Retirada na loja") + "</span>" +
           "<span>Pagamento: " + esc(p.pagamento || "-") +
+            (p.pagamentoStatus === "pago" ? " (pago online ✓)"
+              : p.pagamentoStatus === "aguardando" ? " (aguardando Pix)" : "") +
             (p.troco ? " (troco para R$ " + esc(String(p.troco).replace(/^R\$\s*/i, "")) + ")" : "") + "</span>" +
           (p.obsGeral ? "<span>📝 " + esc(p.obsGeral) + "</span>" : "") +
         "</div>" +
         '<div class="g-pedido-total">Total ' + moeda(p.total) +
           ' <small style="color:var(--texto-suave)">(subtotal ' + moeda(p.subtotal) +
-          " + taxa " + moeda(p.taxa) + ")</small></div>" +
+          (p.entrega && p.taxaACombinar
+            ? " + entrega a combinar"
+            : " + entrega " + moeda(p.taxa)) +
+          (p.taxaServico > 0 ? " + taxa de serviço Pix " + moeda(p.taxaServico) : "") +
+          ")</small></div>" +
         '<div class="g-acoes">' +
           (proximo
             ? '<button type="button" class="principal" data-status="' + proximo +
@@ -285,13 +312,20 @@ function criarPedidoExemplo() {
   const slug = estado.loja.slug;
   const pedidos = B.lerJSON(B.chavePedidos(slug), []);
   const numero = pedidos.reduce((m, p) => Math.max(m, p.numero || 0), 0) + 1;
+  const primeiroBairro = B.bairrosEntregaDe(estado.loja.bairrosEntrega)[0];
+  const taxaExemplo = primeiroBairro
+    ? primeiroBairro.taxa : (estado.loja.taxaEntrega || 0);
   pedidos.unshift({
     numero, data: new Date().toISOString(), status: 0,
     itens: [{ nome: "Pizza Grande", detalhe: "1/2 Caipira + 1/2 Nutella com Ninho",
               obs: "", qtd: 1, precoUnit: 26 }],
-    subtotal: 26, taxa: estado.loja.taxaEntrega || 0,
-    total: 26 + (estado.loja.taxaEntrega || 0),
-    entrega: true, endereco: "Rua de Exemplo, 123 - Centro",
+    subtotal: 26, taxa: taxaExemplo,
+    total: 26 + taxaExemplo,
+    entrega: true,
+    bairro: primeiroBairro ? primeiroBairro.bairro : "Centro",
+    taxaACombinar: false,
+    endereco: "Rua de Exemplo, 123 - " +
+      (primeiroBairro ? primeiroBairro.bairro : "Centro"),
     pagamento: "Dinheiro", troco: "", obsGeral: "",
     nome: "Cliente Exemplo", whats: ""
   });
@@ -767,21 +801,60 @@ function desenharLoja() {
     "</section>" +
     '<section class="g-categoria"><h3 style="margin-bottom:10px">Pedido e pagamento</h3>' +
       '<div class="g-grade3">' +
-        '<label class="g-rotulo">Taxa de entrega (R$)<input class="campo" inputmode="decimal" value="' +
+        '<label class="g-rotulo">Taxa de entrega fixa (R$)' +
+          "<small>só vale se a lista de bairros estiver vazia</small>" +
+          '<input class="campo" inputmode="decimal" value="' +
           valorInput(loja.taxaEntrega) + '" data-lnumero="taxaEntrega"></label>' +
         '<label class="g-rotulo">Pedido mínimo (R$)<input class="campo" inputmode="decimal" value="' +
           valorInput(loja.pedidoMinimo) + '" data-lnumero="pedidoMinimo"></label>' +
         '<label class="g-rotulo">Tempo estimado<input class="campo" value="' +
           esc(loja.tempoEntregaTexto || "") + '" placeholder="Ex.: 40 a 60 min" data-lcampo="tempoEntregaTexto"></label>' +
       "</div>" +
+      '<span class="rotulo">Taxa de entrega por bairro</span>' +
+      '<p class="g-ajuda" style="margin:0 0 10px">Com bairros cadastrados, o cliente ' +
+      "escolhe o bairro no checkout e paga a taxa dele. Bairro fora da lista entra como " +
+      "“taxa a combinar” (você confirma no WhatsApp). Lista vazia = taxa fixa acima " +
+      "pra todo mundo. A lista também aparece em “Mais informações” no site.</p>" +
+      '<div id="g-bairros">' +
+      ((Array.isArray(loja.bairrosEntrega) ? loja.bairrosEntrega : [])
+        .map((b, i) =>
+        '<div class="g-bairro-linha">' +
+          '<label class="g-rotulo">Bairro<input class="campo" value="' + esc(b.bairro) +
+            '" placeholder="Ex.: São Gerardo" data-bairro="' + i + '" data-bcampo="bairro"></label>' +
+          '<label class="g-rotulo">Taxa (R$)<input class="campo" inputmode="decimal" value="' +
+            valorInput(b.taxa) + '" data-bairro="' + i + '" data-bcampo="taxa"></label>' +
+          '<button type="button" class="g-botao-claro perigo" data-remover-bairro="' + i +
+            '">Remover</button>' +
+        "</div>").join("")) +
+      "</div>" +
+      '<button type="button" class="g-botao-claro" id="g-adicionar-bairro" ' +
+        'style="margin-top:10px">+ Adicionar bairro</button>' +
       '<span class="rotulo">Formas de pagamento aceitas</span><div class="g-interruptores" style="margin-top:0">' +
         PAGAMENTOS_MODELO.map(p =>
           '<label class="g-interruptor"><input type="checkbox" data-pagamento="' + p.id + '"' +
           ((loja.pagamentos || []).some(x => x.id === p.id) ? " checked" : "") + "> " +
           esc(p.nome) + "</label>").join("") +
       "</div>" +
-      '<p class="g-ajuda" style="margin-top:10px">Pix aqui é o Pix manual (cliente paga e manda ' +
-      "o comprovante). Pix online com confirmação automática é a fase do gateway.</p>" +
+      '<p class="g-ajuda" style="margin-top:10px">Pix desmarcado no Pix online abaixo = ' +
+      "Pix manual (cliente paga na confirmação e manda o comprovante).</p>" +
+      '<span class="rotulo">Pix online com split (Mercado Pago)</span>' +
+      '<div class="g-interruptores" style="margin-top:0">' +
+        '<label class="g-interruptor"><input type="checkbox" data-lcampo="pixOnline"' +
+          (loja.pixOnline ? " checked" : "") +
+          "> Ligar Pix online (QR Code no site + confirmação automática)</label>" +
+      "</div>" +
+      '<div class="g-grade2" style="margin-top:10px">' +
+        '<label class="g-rotulo">Taxa de serviço do Pix (R$ por pedido)' +
+          "<small>o cliente paga a mais no Pix; vai pro Tony via split</small>" +
+          '<input class="campo" inputmode="decimal" value="' +
+          valorInput(loja.taxaServicoPix == null ? 1 : loja.taxaServicoPix) +
+          '" data-lnumero="taxaServicoPix"></label>' +
+      "</div>" +
+      '<p class="g-ajuda" style="margin-top:10px">⚠️ Só ligue depois de seguir o guia ' +
+      "(banco/PIX-ONLINE-GUIA.md): conta/aplicação no Mercado Pago, SQL do Pix, " +
+      "secrets no Supabase e loja conectada. Ligar antes disso faz o site tentar o " +
+      "QR Code, falhar e cair pro WhatsApp (o pedido não trava, mas a taxa entra no total). " +
+      "Este campo é editável aqui no painel da loja (dono e admin).</p>" +
     "</section>" +
     '<button type="button" class="botao-principal g-salvar" id="g-salvar-loja">' +
       "<span>Salvar dados da loja</span></button>";
@@ -803,6 +876,27 @@ function ligarLoja() {
       const marcados = $$("[data-pagamento]", raiz)
         .filter(x => x.checked).map(x => x.dataset.pagamento);
       loja.pagamentos = PAGAMENTOS_MODELO.filter(p => marcados.includes(p.id));
+    } else if (el.dataset.bcampo) {
+      if (!Array.isArray(loja.bairrosEntrega)) loja.bairrosEntrega = [];
+      const linhaBairro = loja.bairrosEntrega[+el.dataset.bairro];
+      if (linhaBairro)
+        linhaBairro[el.dataset.bcampo] =
+          el.dataset.bcampo === "taxa" ? paraNumero(el.value) : el.value;
+    }
+  };
+  raiz.onclick = e => {
+    const remover = e.target.closest("[data-remover-bairro]");
+    if (remover) {
+      loja.bairrosEntrega.splice(+remover.dataset.removerBairro, 1);
+      desenharLoja();
+      return;
+    }
+    if (e.target.closest("#g-adicionar-bairro")) {
+      if (!Array.isArray(loja.bairrosEntrega)) loja.bairrosEntrega = [];
+      loja.bairrosEntrega.push({ bairro: "", taxa: 0 });
+      desenharLoja();
+      const campos = $$("[data-bcampo='bairro']", $("#g-aba-loja"));
+      if (campos.length) campos[campos.length - 1].focus();
     }
   };
   raiz.onchange = async e => {
@@ -833,6 +927,8 @@ async function salvarLoja() {
     loja.horaAbre = parseInt(primeiro.abre, 10);
     loja.horaFecha = parseInt(primeiro.fecha, 10);
   }
+  /* bairros: tira linha vazia/duplicada antes de salvar */
+  loja.bairrosEntrega = B.bairrosEntregaDe(loja.bairrosEntrega);
   if (loja.instagram && !loja.instagramUrl)
     loja.instagramUrl = "https://www.instagram.com/" +
       loja.instagram.replace(/^@/, "") + "/";
@@ -840,8 +936,20 @@ async function salvarLoja() {
     if (estado.modo === "demo") {
       B.salvarLojaDemo(loja);
     } else {
-      const { error } = await B.supabase().from("pedidos_lojas")
-        .update(B.linhaDaLoja(loja)).eq("id", loja._id);
+      const linha = B.linhaDaLoja(loja);
+      let { error } = await B.supabase().from("pedidos_lojas")
+        .update(linha).eq("id", loja._id);
+      if (error && B.erroColunaPix(error)) {
+        /* SQL do Pix ainda não rodado: salva o resto sem as
+           colunas novas, em vez de travar o painel */
+        ({ error } = await B.supabase().from("pedidos_lojas")
+          .update(B.semColunasPix(linha)).eq("id", loja._id));
+        if (!error) {
+          avisar("Salvo, mas Pix online/bairros precisam dos SQLs " +
+            "banco/pix-online.sql e banco/taxa-por-bairro.sql no Supabase.");
+          return;
+        }
+      }
       if (error) throw error;
     }
     $("#g-loja-nome").textContent = loja.nome +
@@ -870,8 +978,13 @@ async function criarLojaNova() {
       estado.lojas.push({ slug, nome });
     } else {
       const nova = lojaNova(nome, slug);
-      const { data, error } = await B.supabase().from("pedidos_lojas")
-        .insert(B.linhaDaLoja(nova)).select("id, slug, nome").single();
+      const linhaNova = B.linhaDaLoja(nova);
+      let { data, error } = await B.supabase().from("pedidos_lojas")
+        .insert(linhaNova).select("id, slug, nome").single();
+      if (error && B.erroColunaPix(error)) {
+        ({ data, error } = await B.supabase().from("pedidos_lojas")
+          .insert(B.semColunasPix(linhaNova)).select("id, slug, nome").single());
+      }
       if (error) throw error;
       const { error: erroCat } = await B.supabase().from("pedidos_categorias")
         .insert({ loja_id: data.id, slug: "cardapio", nome: "Cardápio",

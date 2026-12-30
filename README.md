@@ -41,7 +41,7 @@ modelo-pedidos/
      o cliente alterna no ícone sol/lua e a escolha fica salva)
    - `whatsapp` da loja, `endereco`, `horarioTexto`,
      `diasAbertos` (0=domingo … 6=sábado), `horaAbre`, `horaFecha`
-   - `pedidoMinimo`, `taxaEntrega`, `pagamentos`
+   - `pedidoMinimo`, `bairrosEntrega` (taxa por bairro: `[{bairro, taxa}]`; bairro fora da lista = taxa a combinar), `taxaEntrega` (taxa fixa, só vale com a lista de bairros vazia), `pagamentos`
    - `categorias`: o cardápio (tipos e opções abaixo)
    - Troque o `slug` (identifica os pedidos salvos no aparelho).
 3. Troque as fotos da pasta `assets/` pelas fotos da loja nova
@@ -142,7 +142,8 @@ link no site público (ele acessa direto: `.../gestao.html`):
   Categoria montável (meio a meio) com sabores e preços.
 - **Loja** — nome, slogan, logo/capa, cores, WhatsApp, endereço,
   horário por dia, **pausar pedidos** (fechar a loja), taxa de
-  entrega, pedido mínimo, formas de pagamento
+  entrega por bairro (tabela de bairros editável) ou fixa,
+  pedido mínimo, formas de pagamento
   (Pix manual/dinheiro com troco/cartão na entrega) e tempo
   estimado.
 - **Admin (Tony)** — seletor de loja + criar loja nova
@@ -235,6 +236,9 @@ O rodapé mostra o crédito configurado em `creditoModelo`
 - Configurador de opções: escolha única (tamanho/ponto/molho) e
   múltipla com mínimo/máximo (adicionais/acompanhamentos)
 - Carrinho com subtotal, taxa, total e aviso de pedido mínimo
+- Taxa de entrega **por bairro** (lista configurável; bairro
+  fora da lista = “taxa a combinar”, total sem taxa e aviso na
+  mensagem) ou fixa, pra loja que cobra igual pra todo mundo
 - Checkout: nome, WhatsApp, delivery/retirada, endereço/bairro/
   referência, Pix/cartão/dinheiro com troco, observação geral
 - Pedido formatado enviado pro WhatsApp configurado, com o
@@ -247,13 +251,22 @@ O rodapé mostra o crédito configurado em `creditoModelo`
 - Com banco ligado: site lê do Supabase pelo slug, grava o
   pedido com número oficial e respeita item pausado/loja fechada;
   sem banco: demonstração local completa no aparelho
+- SQLs de atualização (rodar no Supabase, idempotentes):
+  `banco/taxa-por-bairro.sql` (bairros/taxas; sem ele o site
+  publicado segue na taxa fixa) e `banco/pix-online.sql`
 
 ## Fase 2 (o que ainda falta pra virar plataforma completa)
 
 - Status no aparelho do cliente atualizando sozinho a partir do
   painel (hoje o cliente vê o status salvo no aparelho dele; o
   aviso de mudança vai pela mensagem pronta no WhatsApp)
-- Pix online com confirmação automática (gateway de pagamento)
+- Pix online com split (Mercado Pago): código pronto e
+  DESLIGADO por padrão — cliente paga R$ 1,00 de taxa de serviço
+  por pedido no Pix, que vai pro Tony via `application_fee`.
+  Pra ligar: seguir `banco/PIX-ONLINE-GUIA.md` (aplicação no
+  Mercado Pago, `banco/pix-online.sql`, Edge Function
+  `banco/edge-function-pix-mercadopago.ts` + secrets, conectar
+  a conta da loja e ligar no painel, aba Loja)
 - Mensagem automática de status no WhatsApp (API oficial) —
   hoje o dono toca em "Avisar cliente" e envia a pronta
-- Taxa de entrega por bairro/distância e cupom com limite
+- Taxa de entrega por distância (por bairro já tem) e cupom com limite

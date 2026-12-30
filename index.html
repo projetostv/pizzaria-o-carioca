@@ -6,7 +6,7 @@
 <title>Cardápio Digital</title>
 <meta name="description" content="Cardápio digital — monte seu pedido e envie pelo WhatsApp.">
 <meta name="theme-color" id="meta-tema" content="#fff7ec">
-<script src="js/loja.js?v=7"></script>
+<script src="js/loja.js?v=9"></script>
 <script>
 /* Tema antes da pintura (sem flash): escolha salva no aparelho
    vence; senão vale o temaPadrao da loja (padrão: claro). */
@@ -22,7 +22,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=7">
+<link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body>
 
@@ -49,13 +49,13 @@
     <p class="hero-slogan" id="hero-slogan"></p>
     <div class="hero-status" id="hero-status"></div>
     <ul class="hero-info" id="hero-info"></ul>
-    <button type="button" class="hero-mais-info" data-mais-info>ⓘ Mais informações</button>
+    <button type="button" class="hero-mais-info" data-mais-info><svg class="icone-solido" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.2 8h2.4v7h-2.4v-7zm1.2-4.2a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"/></svg> Mais informações</button>
   </div>
 </header>
 
 <div class="barra-busca">
   <label class="busca">
-    <span aria-hidden="true">⌕</span>
+    <svg class="icone-solido" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10.5 3a7.5 7.5 0 1 0 4.6 13.3l4.7 4.7 1.9-1.9-4.7-4.7A7.5 7.5 0 0 0 10.5 3zm0 3a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z"/></svg>
     <input id="busca" type="search" placeholder="Buscar no cardápio..." autocomplete="off">
   </label>
   <nav class="chips" id="chips" aria-label="Categorias"></nav>
@@ -67,10 +67,10 @@
 <footer class="rodape" id="rodape"></footer>
 
 <nav class="barra-inferior">
-  <button type="button" class="bi-botao" id="bi-cardapio"><span>🍽</span>Cardápio</button>
-  <button type="button" class="bi-botao" id="bi-pedidos"><span>🧾</span>Meus pedidos</button>
+  <button type="button" class="bi-botao" id="bi-cardapio"><svg class="icone-solido" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm2 5v2h8V7H8zm0 4v2h8v-2H8zm0 4v2h5v-2H8z"/></svg>Cardápio</button>
+  <button type="button" class="bi-botao" id="bi-pedidos"><svg class="icone-solido" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M6 2h12v20l-2-1.6L14 22l-2-1.6L10 22l-2-1.6L6 22V2zm3 4v2h6V6H9zm0 4v2h6v-2H9zm0 4v2h4v-2H9z"/></svg>Meus pedidos</button>
   <button type="button" class="bi-botao bi-carrinho" id="bi-carrinho">
-    <span>🛒</span>Carrinho
+    <svg class="icone-solido" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1.8 2.8h3.1l1.1 4.2h15.2l-1.9 8.2a2.4 2.4 0 0 1-2.3 1.8H9.7a2.4 2.4 0 0 1-2.3-1.8L4.6 4.6H1.8V2.8z"/><circle cx="9.6" cy="20.2" r="1.9"/><circle cx="17.4" cy="20.2" r="1.9"/></svg>Carrinho
     <em class="bi-total" id="bi-total" hidden></em>
   </button>
 </nav>
@@ -114,11 +114,19 @@
   </section>
 </div>
 
+<div class="veu" id="veu-pix" hidden>
+  <section class="folha" role="dialog" aria-modal="true" aria-label="Pagamento Pix">
+    <button type="button" class="fechar" data-fechar="veu-pix" aria-label="Fechar">×</button>
+    <h2 class="folha-titulo">Pagamento Pix</h2>
+    <div id="pix-conteudo"></div>
+  </section>
+</div>
+
 <div class="aviso" id="aviso" role="status" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="js/config-banco.js?v=3"></script>
-<script src="js/banco.js?v=3"></script>
-<script src="js/main.js?v=7"></script>
+<script src="js/config-banco.js?v=5"></script>
+<script src="js/banco.js?v=5"></script>
+<script src="js/main.js?v=9"></script>
 </body>
 </html>

@@ -52,6 +52,11 @@ body.com-demo .g-abas{top:32px}
 @media(max-width:560px){.g-grade3{grid-template-columns:1fr 1fr}}
 .g-rotulo{font-weight:800;font-size:.88rem;display:grid;gap:6px}
 .g-rotulo small{color:var(--texto-suave);font-weight:600}
+.g-bairro-linha{display:grid;grid-template-columns:2fr 1fr auto;gap:10px;
+  align-items:end;margin-top:10px}
+.g-bairro-linha .perigo{color:#ff8a7d}
+@media(max-width:560px){.g-bairro-linha{grid-template-columns:1fr 1fr}
+  .g-bairro-linha .perigo{grid-column:1/-1;justify-self:start}}
 .g-item{border:1px solid var(--linha);border-radius:16px;padding:14px;margin-top:12px;background:var(--fundo)}
 .g-item.pausado{opacity:.6}
 .g-item-topo{display:flex;gap:12px;align-items:center}

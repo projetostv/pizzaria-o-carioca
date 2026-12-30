@@ -56,6 +56,25 @@ const BancoPedidos = (() => {
 
   const numero = v => (v == null || v === "") ? null : Number(v);
 
+  /* taxa por bairro: [{ bairro, taxa }] — limpa duplicado/vazio.
+     Lista vazia = loja cobra taxa fixa (taxaEntrega). */
+  function bairrosEntregaDe(valor) {
+    if (!Array.isArray(valor)) return [];
+    const vistos = new Set();
+    return valor
+      .map(b => ({
+        bairro: String((b && b.bairro) || "").trim(),
+        taxa: Math.round(Math.max(0, Number(b && b.taxa) || 0) * 100) / 100
+      }))
+      .filter(b => {
+        const chave = b.bairro.normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "").toLowerCase();
+        if (!b.bairro || vistos.has(chave)) return false;
+        vistos.add(chave);
+        return true;
+      });
+  }
+
   /* ---------- horários ---------- */
   const DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
   function horarioTextoDe(horarios) {
@@ -136,10 +155,18 @@ const BancoPedidos = (() => {
       fechadaManual: !!linha.fechada_manual,
       pedidoMinimo: Number(linha.pedido_minimo || 0),
       taxaEntrega: Number(linha.taxa_entrega || 0),
+      /* taxa por bairro (banco/taxa-por-bairro.sql): sem o SQL
+         rodado a coluna não existe e cai na taxa fixa acima */
+      bairrosEntrega: bairrosEntregaDe(linha.bairros_entrega),
       tempoEntregaTexto: linha.tempo_entrega_texto || "",
       pagamentos: Array.isArray(linha.pagamentos) && linha.pagamentos.length
         ? linha.pagamentos
         : [{ id: "pix", nome: "Pix", detalhe: "Pagamento na confirmação do pedido" }],
+      /* Pix online (banco/pix-online.sql): sem o SQL rodado as
+         colunas não existem e cai no padrão DESLIGADO, sem quebrar */
+      pixOnline: linha.pix_online === true,
+      taxaServicoPix: linha.taxa_servico_pix != null
+        ? Number(linha.taxa_servico_pix) : 1.00,
       creditoModelo: linha.credito_modelo || "Feito por projetostv",
       categorias: (categorias || [])
         .filter(c => c.ativa !== false)
@@ -197,8 +224,12 @@ const BancoPedidos = (() => {
       fechada_manual: !!loja.fechadaManual,
       pedido_minimo: numero(loja.pedidoMinimo) || 0,
       taxa_entrega: numero(loja.taxaEntrega) || 0,
+      bairros_entrega: bairrosEntregaDe(loja.bairrosEntrega),
       tempo_entrega_texto: loja.tempoEntregaTexto || "",
       pagamentos: loja.pagamentos || [],
+      pix_online: loja.pixOnline === true,
+      taxa_servico_pix: numero(loja.taxaServicoPix) == null
+        ? 1.00 : numero(loja.taxaServicoPix),
       demo: loja.demo !== false, demo_whatsapp: loja.demoWhatsapp || "",
       credito_modelo: loja.creditoModelo || "Feito por projetostv",
       ativa: true
@@ -278,7 +309,18 @@ const BancoPedidos = (() => {
         cliente_whatsapp: pedido.whats || "",
         itens: pedido.itens || [],
         subtotal: pedido.subtotal, taxa: pedido.taxa, total: pedido.total,
+        /* taxa de serviço do Pix online: a função do banco
+           (banco/pix-online.sql) confere e recalcula; sem o SQL
+           rodado, a função antiga só ignora estes campos novos */
+        taxa_servico: pedido.taxaServico || 0,
+        pagamento_id: pedido.pagamentoId || "",
+        cliente_email: pedido.clienteEmail || "",
         entrega: !!pedido.entrega, endereco: pedido.endereco || "",
+        /* bairro + taxa a combinar: a função do banco
+           (banco/taxa-por-bairro.sql) confere a taxa na lista da
+           loja; sem o SQL rodado, a função antiga ignora isto */
+        bairro: pedido.bairro || "",
+        taxa_a_combinar: !!pedido.taxaACombinar,
         pagamento: pedido.pagamento || "", troco: pedido.troco || "",
         observacao: pedido.obsGeral || ""
       }
@@ -286,6 +328,45 @@ const BancoPedidos = (() => {
     if (error) throw error;
     return data;
   }
+
+  /* ---------- Pix online (Edge Function pix-mercadopago) ----------
+     O site NUNCA fala direto com o Mercado Pago nem vê token:
+     quem cria o pagamento é a Edge Function no Supabase
+     (banco/edge-function-pix-mercadopago.ts), com o token da
+     loja guardado em tabela privada/secrets. Se a função não
+     estiver publicada ou a loja não estiver conectada, estas
+     chamadas falham e o site cai pro fluxo do WhatsApp.       */
+  async function chamarFuncaoPix(corpo) {
+    if (!configurado()) throw new Error("Banco não configurado");
+    const sb = supabase();
+    if (!sb || !sb.functions) throw new Error("Supabase não carregou");
+    const { data, error } = await sb.functions.invoke("pix-mercadopago", {
+      body: corpo
+    });
+    if (error) throw error;
+    if (!data || data.erro) throw new Error((data && data.erro) || "Pix indisponível");
+    return data;
+  }
+  /* devolve { qrCode, qrCodeBase64, pagamentoId, total, taxaServico } */
+  const criarPagamentoPix = (loja, pedidoNumero) =>
+    chamarFuncaoPix({ acao: "criar", lojaSlug: loja.slug, pedidoId: pedidoNumero });
+  /* devolve { pagamentoStatus: "aguardando" | "pago" | ... } */
+  const statusPagamentoPix = (loja, pedidoNumero) =>
+    chamarFuncaoPix({ acao: "status", lojaSlug: loja.slug, pedidoId: pedidoNumero });
+
+  /* sem os SQLs novos rodados (Pix online / taxa por bairro),
+     salvar a loja com as colunas novas daria erro: o painel usa
+     isto pra tentar de novo sem elas, salvando o resto */
+  function semColunasPix(linha) {
+    const copia = Object.assign({}, linha);
+    delete copia.pix_online;
+    delete copia.taxa_servico_pix;
+    delete copia.bairros_entrega;
+    return copia;
+  }
+  const erroColunaPix = e =>
+    /pix_online|taxa_servico_pix|bairros_entrega/
+      .test(String((e && e.message) || e || ""));
 
   const STATUS = [
     { id: "recebido", nome: "Pedido recebido" },
@@ -299,8 +380,10 @@ const BancoPedidos = (() => {
     configurado, supabase, slugify, slugPedido, slugDaUrl,
     chaveLojaDemo, chaveLojasDemo, chavePedidos, lerJSON, gravarJSON,
     horarioTextoDe, horariosPadrao, lojaDoBanco, linhaDaLoja,
+    bairrosEntregaDe,
     buscarLojaBanco, lojaDemoSalva, salvarLojaDemo, slugsDemo,
-    carregarLojaPublica, gravarPedidoBanco, STATUS, DIAS
+    carregarLojaPublica, gravarPedidoBanco, criarPagamentoPix,
+    statusPagamentoPix, semColunasPix, erroColunaPix, STATUS, DIAS
   };
 })();
 

@@ -57,7 +57,14 @@ const LOJA = {
 
   /* ---------- PEDIDO (valores de EXEMPLO) ---------- */
   pedidoMinimo: 20.00,
-  taxaEntrega: 6.00,
+  /* Taxa por bairro (EXEMPLO): com a lista preenchida, o cliente
+     escolhe o bairro no checkout e paga a taxa dele; bairro fora
+     da lista cai em "taxa a combinar". Lista vazia = taxa fixa. */
+  bairrosEntrega: [
+    { bairro: "Centro (exemplo)", taxa: 5.00 },
+    { bairro: "Aldeota (exemplo)", taxa: 7.00 }
+  ],
+  taxaEntrega: 6.00, // taxa fixa: só vale se bairrosEntrega estiver vazio
   tempoEntregaTexto: "40 a 60 min",
   pagamentos: [
     { id: "pix", nome: "Pix", detalhe: "Pagamento na confirmação do pedido" },

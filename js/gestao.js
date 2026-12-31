@@ -18,6 +18,28 @@ const esc = t => String(t == null ? "" : t).replace(/[&<>"']/g, c =>
 const clone = o => JSON.parse(JSON.stringify(o));
 const B = BancoPedidos;
 
+/* Ícones sólidos minimalistas (mesmo estilo/tamanho, currentColor) */
+const ICONES = {
+  recibo: "M7 2h10a1 1 0 0 1 1 1v18l-2.5-1.6L13 21l-2.5-1.6L8 21l-2.5-1.6L3 21V3a1 1 0 0 1 1-1h3zm2 5v2h6V7H9zm0 4v2h6v-2H9zm0 4v2h4v-2H9z",
+  cardapio: "M5 2h14a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zm3 4v3h8V6H8zm0 6v2h8v-2H8zm0 5v2h5v-2H8z",
+  loja: "M4 4h16l-1.2 5.2a3.4 3.4 0 0 1-6.6.7 3.4 3.4 0 0 1-6.6-.7L4 4zm1.5 8.6A3.4 3.4 0 0 0 12 13a3.4 3.4 0 0 0 6.5-.4V21a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-8.4zm4.5 6.4h4v-4h-4v4z",
+  atualizar: "M12 5a7 7 0 1 1-6.32 4H3.2A9.5 9.5 0 1 0 12 2.5V6L8.8 2.8A1 1 0 0 0 7.4 4.2L9.2 8A1 1 0 0 0 10.8 8.4L12 7.2V5z",
+  pessoa: "M12 12a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0 2c4.4 0 8 2.2 8 5v1a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-1c0-2.8 3.6-5 8-5z",
+  entrega: "M3 6h11v9H3V6zm11 3h4l3 3v3h-7V9zM7 20a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5zm11 0a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z",
+  alerta: "M12 3 22 20H2L12 3zm-1 6v5h2V9h-2zm0 7v2h2v-2h-2z",
+  nota: "M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm8 1.5V8h4.5L14 3.5zM8 12v2h8v-2H8zm0 4v2h6v-2H8z",
+  conversa: "M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4V5a2 2 0 0 1 2-2zm3 5v2h10V8H7zm0 4v2h7v-2H7z",
+  cima: "M12 4l7 8h-4v8h-6v-8H5l7-8z",
+  baixo: "M12 20l-7-8h4V4h6v8h4l-7 8z",
+  direita: "M4 11h11.2l-4.6-4.6L12 5l7 7-7 7-1.4-1.4L15.2 13H4v-2z",
+  busca: "M10 2a8 8 0 1 0 4.9 14.3l4.4 4.4a1.4 1.4 0 0 0 2-2l-4.4-4.4A8 8 0 0 0 10 2zm0 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10z",
+  balcao: "M4 3h16a1 1 0 0 1 1 1v4H3V4a1 1 0 0 1 1-1zm-1 7h18v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9zm6 3v5h6v-5H9z"
+};
+function icone(nome) {
+  return '<svg class="g-icone" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="' +
+    ICONES[nome] + '"/></svg> ';
+}
+
 const estado = {
   modo: B.configurado() ? "banco" : "demo",
   usuario: null,          // usuário Supabase Auth
@@ -26,6 +48,7 @@ const estado = {
   loja: null,             // loja atual no formato do modelo (igual loja.js)
   pedidos: [],
   aba: "pedidos",
+  filtroPedidos: "todos", buscaPedidos: "",
   excluidos: { categorias: [], itens: [] } // ids do banco pra apagar ao salvar
 };
 
@@ -35,6 +58,13 @@ function avisar(texto) {
   el.textContent = texto; el.hidden = false;
   clearTimeout(avisoTimer);
   avisoTimer = setTimeout(() => { el.hidden = true; }, 3200);
+}
+function fotoDaLoja(caminho) {
+  if (!caminho) return "";
+  if (/^(https?:|data:|blob:)/.test(caminho)) return caminho;
+  const slug = estado.loja && estado.loja.slug;
+  return slug ? "https://projetostv.github.io/" + slug + "/" +
+    caminho.replace(/^\//, "") : caminho;
 }
 function aplicarCores(loja) {
   const r = document.documentElement.style;
@@ -140,7 +170,8 @@ async function abrirLoja(slug) {
     estado.loja = carregarLojaDemo(slug);
     estado.pedidos = pedidosDemo(slug);
   } else {
-    const sb = B.supabase();
+    $("#g-login").hidden = false; // mostra o login já; se houver sessão, troca pro painel
+  const sb = B.supabase();
     estado.loja = await B.buscarLojaBanco(sb, slug);
     estado.pedidos = await carregarPedidosBanco(sb, estado.loja._id);
   }
@@ -149,8 +180,53 @@ async function abrirLoja(slug) {
     (estado.modo === "demo" ? " • demonstração local" : "");
   const seletor = $("#g-seletor-loja");
   seletor.value = slug;
+  atualizarBadgePedidos();
+  ligarAvisoPedidosNovos();
+  desenharCaixa();
   desenharAba();
 }
+
+/* ---------- aviso de pedido novo: confere a cada 20s e apita ---------- */
+let ultimoPedidoVisto = null, timerPedidosNovos = null;
+function apitarPedidoNovo() {
+  try {
+    const ctx = apitarPedidoNovo.ctx ||
+      (apitarPedidoNovo.ctx = new (window.AudioContext || window.webkitAudioContext)());
+    if (ctx.state === "suspended") ctx.resume();
+    [0, 0.35, 0.7].forEach(atraso => {
+      const osc = ctx.createOscillator(), ganho = ctx.createGain();
+      osc.frequency.value = 880; osc.type = "sine";
+      ganho.gain.setValueAtTime(0.0001, ctx.currentTime + atraso);
+      ganho.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + atraso + 0.03);
+      ganho.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + atraso + 0.28);
+      osc.connect(ganho).connect(ctx.destination);
+      osc.start(ctx.currentTime + atraso);
+      osc.stop(ctx.currentTime + atraso + 0.3);
+    });
+  } catch (e) { /* sem som neste aparelho */ }
+  document.title = "🔔 Pedido novo! — LinkeAqui";
+  setTimeout(() => { document.title = "Gestão LinkeAqui"; }, 8000);
+}
+async function conferirPedidosNovos() {
+  if (estado.modo !== "banco" || !estado.loja || !estado.loja._id) return;
+  try {
+    const pedidos = await carregarPedidosBanco(B.supabase(), estado.loja._id);
+    const maior = pedidos.reduce((m, p) => Math.max(m, p.numero || 0), 0);
+    if (ultimoPedidoVisto !== null && maior > ultimoPedidoVisto) {
+      estado.pedidos = pedidos;
+      atualizarBadgePedidos();
+      if (estado.aba === "pedidos" || estado.aba === "inicio") desenharAba();
+      apitarPedidoNovo();
+    }
+    ultimoPedidoVisto = maior;
+  } catch (e) { /* tenta de novo no próximo ciclo */ }
+}
+function ligarAvisoPedidosNovos() {
+  ultimoPedidoVisto = estado.pedidos.reduce((m, p) => Math.max(m, p.numero || 0), 0);
+  if (timerPedidosNovos) return;
+  timerPedidosNovos = setInterval(conferirPedidosNovos, 20000);
+}
+
 function desenharSeletor() {
   const seletor = $("#g-seletor-loja");
   seletor.innerHTML = estado.lojas.map(l =>
@@ -160,13 +236,70 @@ function desenharSeletor() {
 }
 function desenharAba() {
   $$(".g-aba").forEach(b => b.classList.toggle("ativa", b.dataset.aba === estado.aba));
-  ["pedidos", "cardapio", "loja"].forEach(aba => {
+  ["pedidos", "cardapio", "layout", "vendas", "loja"].forEach(aba => {
     $("#g-aba-" + aba).hidden = aba !== estado.aba;
   });
   if (!estado.loja) return;
   if (estado.aba === "pedidos") desenharPedidos();
   if (estado.aba === "cardapio") desenharCardapio();
+  if (estado.aba === "layout") desenharLayout();
+  if (estado.aba === "vendas") desenharVendas();
   if (estado.aba === "loja") desenharLoja();
+}
+
+function atualizarBadgePedidos() {
+  const novos = estado.pedidos.filter(p => p.status === "recebido").length;
+  const badge = $("#g-badge-pedidos");
+  badge.textContent = novos;
+  badge.hidden = !novos;
+}
+
+/* ---------- caixa (frente de caixa, salvo neste aparelho) ---------- */
+const chaveCaixa = slug => "linkeaqui-caixa-" + slug;
+function lerCaixa() {
+  if (!estado.loja) return { aberto: false };
+  return B.lerJSON(chaveCaixa(estado.loja.slug), { aberto: false });
+}
+function desenharCaixa() {
+  const caixa = lerCaixa();
+  $("#g-caixa").classList.toggle("aberto", !!caixa.aberto);
+  $("#g-caixa-status").textContent = caixa.aberto
+    ? "Aberto • " + moeda(caixa.valorInicial) : "Fechado";
+  $("#g-caixa-acao").textContent = caixa.aberto ? "Fechar" : "Abrir";
+}
+function ligarCaixa() {
+  const dialogo = $("#g-dialogo-caixa");
+  $("#g-caixa-acao").addEventListener("click", () => {
+    const caixa = lerCaixa();
+    $("#g-caixa-titulo").textContent = caixa.aberto
+      ? "Fechar frente de caixa" : "Abrir frente de caixa";
+    $("#g-caixa-texto").textContent = caixa.aberto
+      ? "Informe o valor total em dinheiro presente no caixa no ato do fechamento."
+      : "Informe o valor total em dinheiro presente no caixa no ato da abertura.";
+    $("#g-caixa-confirmar").textContent = caixa.aberto ? "Fechar caixa" : "Abrir caixa";
+    $("#g-caixa-valor").value = "";
+    dialogo.showModal();
+    $("#g-caixa-valor").focus();
+  });
+  const fechar = () => dialogo.close();
+  $("#g-caixa-cancelar").addEventListener("click", fechar);
+  $("#g-caixa-fechar-x").addEventListener("click", fechar);
+  $("#g-form-caixa").addEventListener("submit", e => {
+    e.preventDefault();
+    const valor = paraNumero($("#g-caixa-valor").value.replace(/^R\$\s*/i, ""));
+    const caixa = lerCaixa();
+    if (caixa.aberto) {
+      B.gravarJSON(chaveCaixa(estado.loja.slug),
+        { aberto: false, fechadoEm: new Date().toISOString(), valorFinal: valor });
+      avisar("Caixa fechado com " + moeda(valor) + " ✓");
+    } else {
+      B.gravarJSON(chaveCaixa(estado.loja.slug),
+        { aberto: true, abertoEm: new Date().toISOString(), valorInicial: valor });
+      avisar("Caixa aberto com " + moeda(valor) + " ✓");
+    }
+    dialogo.close();
+    desenharCaixa();
+  });
 }
 
 /* ---------- aba Pedidos ---------- */
@@ -213,82 +346,154 @@ function mensagemStatus(pedido) {
         ? " + taxa de entrega a combinar" : "")
   ].filter(Boolean).join("\n");
 }
+function cartaoPedido(p) {
+  const quando = new Date(p.data).toLocaleString("pt-BR",
+    { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const itens = p.itens.map(i =>
+    esc(i.qtd + "x " + i.nome) +
+    (i.detalhe ? "<small>" + esc(i.detalhe) + "</small>" : "") +
+    (i.obs ? "<small>Obs.: " + esc(i.obs) + "</small>" : "")).join("");
+  const proximo = proximoStatus(p.status);
+  const whats = whatsCliente(p);
+  return '<article class="g-pedido' + (p.status === "cancelado" ? " cancelado" : "") + '">' +
+    '<div class="g-pedido-topo"><span class="g-pedido-numero">Pedido nº ' + p.numero + "</span>" +
+    '<span class="g-pedido-quando">' + quando + "</span></div>" +
+    '<div class="g-pedido-itens">' + itens + "</div>" +
+    '<div class="g-pedido-meta">' +
+      "<span>" + icone("pessoa") + esc(p.cliente || "Cliente") +
+        (p.whats ? " • " + esc(p.whats) : "") + "</span>" +
+      "<span>" + (p.entrega
+        ? icone("entrega") + "Delivery" + (p.bairro ? " • " + esc(p.bairro) : "") +
+          " • " + esc(p.endereco) +
+          (p.taxaACombinar ? " • " + icone("alerta") + "taxa a combinar" : "")
+        : icone("balcao") + "Retirada no balcão") + "</span>" +
+      "<span>Pagamento: " + esc(p.pagamento || "-") +
+        (p.pagamentoStatus === "pago" ? " (pago online ✓)"
+          : p.pagamentoStatus === "aguardando" ? " (aguardando Pix)" : "") +
+        (p.troco ? " (troco para R$ " + esc(String(p.troco).replace(/^R\$\s*/i, "")) + ")" : "") + "</span>" +
+      (p.obsGeral ? "<span>" + icone("nota") + esc(p.obsGeral) + "</span>" : "") +
+    "</div>" +
+    '<div class="g-pedido-total">Total ' + moeda(p.total) +
+      ' <small style="color:#6f6488">(subtotal ' + moeda(p.subtotal) +
+      (p.entrega && p.taxaACombinar ? " + entrega a combinar" : " + entrega " + moeda(p.taxa)) +
+      (p.taxaServico > 0 ? " + taxa Pix " + moeda(p.taxaServico) : "") + ")</small></div>" +
+    '<div class="g-acoes">' +
+      (proximo
+        ? '<button type="button" class="principal" data-status="' + proximo +
+          '" data-numero="' + p.numero + '">' + icone("direita") + esc(nomeStatus(proximo)) + "</button>"
+        : "") +
+      (whats
+        ? '<a class="whats" target="_blank" rel="noopener" href="https://wa.me/' + whats +
+          "?text=" + encodeURIComponent(mensagemStatus(p)) + '">' +
+          icone("conversa") + "Avisar cliente</a>"
+        : "") +
+      (p.status !== "cancelado" && p.status !== "entregue"
+        ? '<button type="button" class="perigo" data-status="cancelado" data-numero="' +
+          p.numero + '">Cancelar</button>'
+        : "") +
+      (estado.papel === "admin"
+        ? '<button type="button" class="perigo" data-excluir="' + p.numero +
+          '">Excluir pedido</button>'
+        : "") +
+    "</div></article>";
+}
 function desenharPedidos() {
   const el = $("#g-aba-pedidos");
-  const cabecalho =
-    '<div class="g-linha-topo"><h2>Pedidos</h2>' +
-    '<button type="button" class="g-botao-claro" id="g-atualizar-pedidos">↻ Atualizar</button></div>';
-  if (!estado.pedidos.length) {
-    el.innerHTML = cabecalho +
-      '<div class="vazio"><span class="grande">🧾</span>Nenhum pedido ainda.' +
-      (estado.modo === "demo"
-        ? '<br>Faça um pedido de teste no site neste aparelho, ou:' +
-          '<br><br><button type="button" class="g-botao-claro" id="g-pedido-exemplo">Criar pedido de exemplo</button>'
-        : "") + "</div>";
-  } else {
-    el.innerHTML = cabecalho + estado.pedidos.map(p => {
-      const quando = new Date(p.data).toLocaleString("pt-BR",
-        { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-      const itens = p.itens.map(i =>
-        esc(i.qtd + "x " + i.nome) +
-        (i.detalhe ? "<small>" + esc(i.detalhe) + "</small>" : "") +
-        (i.obs ? "<small>Obs.: " + esc(i.obs) + "</small>" : "")).join("");
-      const proximo = proximoStatus(p.status);
-      const whats = whatsCliente(p);
-      return '<article class="g-pedido' + (p.status === "cancelado" ? " cancelado" : "") + '">' +
-        '<div class="g-pedido-topo"><span class="g-pedido-numero">Pedido nº ' + p.numero + "</span>" +
-        '<span class="g-status ' + esc(p.status) + '">' + esc(nomeStatus(p.status)) + "</span>" +
-        '<span class="g-pedido-quando">' + quando + "</span></div>" +
-        '<div class="g-pedido-itens">' + itens + "</div>" +
-        '<div class="g-pedido-meta">' +
-          "<span>👤 " + esc(p.cliente || "Cliente") +
-            (p.whats ? " • " + esc(p.whats) : "") + "</span>" +
-          "<span>" + (p.entrega
-            ? "🛵 Delivery" + (p.bairro ? " • " + esc(p.bairro) : "") +
-              " • " + esc(p.endereco) +
-              (p.taxaACombinar ? " • ⚠️ taxa de entrega a combinar" : "")
-            : "🏪 Retirada na loja") + "</span>" +
-          "<span>Pagamento: " + esc(p.pagamento || "-") +
-            (p.pagamentoStatus === "pago" ? " (pago online ✓)"
-              : p.pagamentoStatus === "aguardando" ? " (aguardando Pix)" : "") +
-            (p.troco ? " (troco para R$ " + esc(String(p.troco).replace(/^R\$\s*/i, "")) + ")" : "") + "</span>" +
-          (p.obsGeral ? "<span>📝 " + esc(p.obsGeral) + "</span>" : "") +
-        "</div>" +
-        '<div class="g-pedido-total">Total ' + moeda(p.total) +
-          ' <small style="color:var(--texto-suave)">(subtotal ' + moeda(p.subtotal) +
-          (p.entrega && p.taxaACombinar
-            ? " + entrega a combinar"
-            : " + entrega " + moeda(p.taxa)) +
-          (p.taxaServico > 0 ? " + taxa de serviço Pix " + moeda(p.taxaServico) : "") +
-          ")</small></div>" +
-        '<div class="g-acoes">' +
-          (proximo
-            ? '<button type="button" class="principal" data-status="' + proximo +
-              '" data-numero="' + p.numero + '">→ ' + esc(nomeStatus(proximo)) + "</button>"
-            : "") +
-          (whats
-            ? '<a class="whats" target="_blank" rel="noopener" href="https://wa.me/' + whats +
-              "?text=" + encodeURIComponent(mensagemStatus(p)) +
-              '">💬 Avisar cliente</a>' +
-              '<a target="_blank" rel="noopener" href="https://wa.me/' + whats +
-              '">WhatsApp</a>'
-            : "") +
-          (p.status !== "cancelado" && p.status !== "entregue"
-            ? '<button type="button" class="perigo" data-status="cancelado" data-numero="' +
-              p.numero + '">Cancelar</button>'
-            : "") +
-        "</div></article>";
-    }).join("");
-  }
+  const loja = estado.loja;
+  const filtro = estado.filtroPedidos, busca = estado.buscaPedidos.trim().toLowerCase();
+  const visiveis = estado.pedidos.filter(p =>
+    (filtro === "todos" || (filtro === "delivery" ? p.entrega : !p.entrega)) &&
+    (!busca || String(p.numero).includes(busca) ||
+      String(p.cliente || "").toLowerCase().includes(busca)));
+  const colunas = [
+    { id: "analise", nome: "Em análise", status: ["recebido"] },
+    { id: "producao", nome: "Em produção", status: ["preparo"] },
+    { id: "saiu", nome: "Saiu para entrega", status: ["saiu"] },
+    { id: "finalizados", nome: "Finalizados", status: ["entregue", "cancelado"] }
+  ];
+  const botaoFiltro = (id, rotulo, ic) =>
+    '<button type="button" class="g-filtro' + (filtro === id ? " ativo" : "") +
+    '" data-filtro="' + id + '">' + (ic ? icone(ic) : "") + rotulo + "</button>";
+  el.innerHTML =
+    '<div class="g-linha-topo"><h2>Meus pedidos</h2>' +
+    '<button type="button" class="g-botao-claro" id="g-atualizar-pedidos">' +
+    icone("atualizar") + "Atualizar</button></div>" +
+    '<div class="g-pedidos-barra"><div class="g-filtros">' +
+      botaoFiltro("todos", "Todos") + botaoFiltro("delivery", "Delivery", "entrega") +
+      botaoFiltro("retirada", "Retirada", "balcao") +
+    '</div><label class="g-busca-pedidos">' + icone("busca") +
+      '<input type="search" id="g-busca-pedidos" placeholder="Busque por cliente ou número do pedido" value="' +
+      esc(estado.buscaPedidos) + '"></label></div>' +
+    '<div class="g-pedidos-faixa"><span>Tempo estimado: <strong>' +
+      esc(loja.tempoEntregaTexto || "não definido") + "</strong></span>" +
+      "<span>Pedido mínimo: <strong>" + moeda(loja.pedidoMinimo) + "</strong></span>" +
+      '<label class="g-aceitar"><input type="checkbox" id="g-aceitar-pedidos"' +
+      (loja.fechadaManual ? "" : " checked") + "> Aceitar pedidos no site</label></div>" +
+    (!estado.pedidos.length
+      ? '<div class="vazio"><span class="grande">' + icone("recibo") + "</span>Nenhum pedido ainda." +
+        (estado.modo === "demo"
+          ? "<br>Faça um pedido de teste no site neste aparelho, ou:" +
+            '<br><br><button type="button" class="g-botao-claro" id="g-pedido-exemplo">Criar pedido de exemplo</button>'
+          : "") + "</div>"
+      : '<div class="g-colunas">' + colunas.map(col => {
+          const lista = visiveis.filter(p => col.status.includes(p.status));
+          return '<section class="g-coluna ' + col.id + '">' +
+            '<div class="g-coluna-topo"><span>' + col.nome + '</span>' +
+            '<span class="g-badge">' + lista.length + "</span></div>" +
+            (lista.length ? lista.map(cartaoPedido).join("")
+              : '<div class="g-coluna-vazia">Nenhum pedido aqui</div>') +
+            "</section>";
+        }).join("") + "</div>");
   $("#g-atualizar-pedidos").addEventListener("click", async () => {
     await abrirLoja(estado.loja.slug);
     avisar("Pedidos atualizados ✓");
+  });
+  $$("[data-filtro]", el).forEach(b => b.addEventListener("click", () => {
+    estado.filtroPedidos = b.dataset.filtro;
+    desenharPedidos();
+  }));
+  const campoBusca = $("#g-busca-pedidos");
+  campoBusca.addEventListener("input", () => {
+    estado.buscaPedidos = campoBusca.value;
+    const pos = campoBusca.selectionStart;
+    desenharPedidos();
+    const novo = $("#g-busca-pedidos");
+    novo.focus(); novo.setSelectionRange(pos, pos);
+  });
+  $("#g-aceitar-pedidos").addEventListener("change", async e => {
+    estado.loja.fechadaManual = !e.target.checked;
+    await salvarLoja();
   });
   const exemplo = $("#g-pedido-exemplo");
   if (exemplo) exemplo.addEventListener("click", criarPedidoExemplo);
   $$("[data-status]", el).forEach(b => b.addEventListener("click", async () => {
     await mudarStatus(Number(b.dataset.numero), b.dataset.status);
   }));
+  $$("[data-excluir]", el).forEach(b => b.addEventListener("click", async () => {
+    await excluirPedido(Number(b.dataset.excluir));
+  }));
+}
+async function excluirPedido(numero) {
+  if (!confirm("Excluir o pedido nº " + numero + " de vez? " +
+    "Ele some do painel e das vendas. Não tem como desfazer.")) return;
+  try {
+    if (estado.modo === "demo") {
+      const slug = estado.loja.slug;
+      B.gravarJSON(B.chavePedidos(slug),
+        B.lerJSON(B.chavePedidos(slug), []).filter(p => p.numero !== numero));
+    } else {
+      const { error } = await B.supabase().from("pedidos_pedidos")
+        .delete().eq("id", numero);
+      if (error) throw error;
+    }
+    estado.pedidos = estado.pedidos.filter(p => p.numero !== numero);
+    atualizarBadgePedidos();
+    desenharPedidos();
+    avisar("Pedido nº " + numero + " excluído ✓");
+  } catch (e) {
+    console.error(e);
+    avisar("Não deu pra excluir. Só o administrador consegue apagar pedido.");
+  }
 }
 async function mudarStatus(numero, statusId) {
   try {
@@ -301,6 +506,7 @@ async function mudarStatus(numero, statusId) {
     }
     const pedido = estado.pedidos.find(p => p.numero === numero);
     if (pedido) pedido.status = statusId;
+    atualizarBadgePedidos();
     desenharPedidos();
     avisar("Pedido nº " + numero + ": " + nomeStatus(statusId) + " ✓");
   } catch (e) {
@@ -331,6 +537,7 @@ function criarPedidoExemplo() {
   });
   B.gravarJSON(B.chavePedidos(slug), pedidos);
   estado.pedidos = pedidosDemo(slug);
+  atualizarBadgePedidos();
   desenharPedidos();
 }
 
@@ -393,7 +600,7 @@ function gruposHTML(grupos, ref) {
 function desenharCardapio() {
   const loja = estado.loja;
   $("#g-aba-cardapio").innerHTML =
-    '<div class="g-linha-topo"><h2>Cardápio</h2></div>' +
+    '<div class="g-linha-topo"><h2>Produtos</h2></div>' +
     '<p class="g-ajuda" style="margin-bottom:14px">Altere o que quiser e toque em ' +
     "<strong>Salvar cardápio</strong> no fim. Item <strong>pausado</strong> some do site " +
     "(esgotado) sem precisar excluir.</p>" +
@@ -410,19 +617,19 @@ function desenharCardapio() {
           esc(cat.descricao || "") + '" data-cat="' + ci + '" data-ccampo="descricao"></label>' +
       "</div>" +
       (cat.tipo === "montavel"
-        ? '<div class="g-grade3" style="margin-top:10px">' +
+        ? '<div class="g-montador"><div class="g-grade3">' +
           '<label class="g-rotulo">Nome do item montado<input class="campo" value="' +
             esc((cat.montador || {}).nomeItem || "") + '" data-cat="' + ci + '" data-mcampo="nomeItem"></label>' +
           '<label class="g-rotulo">Detalhe<input class="campo" value="' +
             esc((cat.montador || {}).detalhe || "") + '" data-cat="' + ci + '" data-mcampo="detalhe"></label>' +
           '<label class="g-rotulo">Máx. de sabores<input class="campo" inputmode="numeric" value="' +
             esc((cat.montador || {}).maxSabores || 2) + '" data-cat="' + ci + '" data-mcampo="maxSabores"></label>' +
-          "</div>" + gruposHTML((cat.montador || {}).opcoes, "m:" + ci)
+          "</div>" + gruposHTML((cat.montador || {}).opcoes, "m:" + ci) + "</div>"
         : "") +
       cat.itens.map((item, ii) =>
         '<article class="g-item' + (item.pausado ? " pausado" : "") + '">' +
         '<div class="g-item-topo">' +
-          (item.foto ? '<img class="g-item-foto" src="' + esc(item.foto) + '" alt="">'
+          (item.foto ? '<img class="g-item-foto" src="' + esc(fotoDaLoja(item.foto)) + '" alt="">'
                      : '<div class="g-item-semfoto">' + esc((item.nome || "?").charAt(0)) + "</div>") +
           '<div style="flex:1"><strong>' + esc(item.nome || "Item sem nome") + "</strong>" +
           '<div class="g-ajuda">' + moeda(item.preco) +
@@ -452,16 +659,16 @@ function desenharCardapio() {
         "</div>" +
         gruposHTML(item.opcoes, "i:" + ci + ":" + ii) +
         '<div class="g-botoes-mini">' +
-          '<button type="button" data-acao="item-sobe" data-cat="' + ci + '" data-item="' + ii + '">↑ Subir</button>' +
-          '<button type="button" data-acao="item-desce" data-cat="' + ci + '" data-item="' + ii + '">↓ Descer</button>' +
+          '<button type="button" data-acao="item-sobe" data-cat="' + ci + '" data-item="' + ii + '">' + icone("cima") + 'Subir</button>' +
+          '<button type="button" data-acao="item-desce" data-cat="' + ci + '" data-item="' + ii + '">' + icone("baixo") + 'Descer</button>' +
           '<button type="button" class="perigo" data-acao="excluir-item" data-cat="' + ci +
             '" data-item="' + ii + '">Excluir item</button>' +
         "</div></article>"
       ).join("") +
       '<div class="g-botoes-mini">' +
         '<button type="button" data-acao="novo-item" data-cat="' + ci + '">+ Novo item</button>' +
-        '<button type="button" data-acao="cat-sobe" data-cat="' + ci + '">↑ Categoria</button>' +
-        '<button type="button" data-acao="cat-desce" data-cat="' + ci + '">↓ Categoria</button>' +
+        '<button type="button" data-acao="cat-sobe" data-cat="' + ci + '">' + icone("cima") + 'Categoria</button>' +
+        '<button type="button" data-acao="cat-desce" data-cat="' + ci + '">' + icone("baixo") + 'Categoria</button>' +
         '<button type="button" class="perigo" data-acao="excluir-categoria" data-cat="' + ci + '">Excluir categoria</button>' +
       "</div></section>"
     ).join("") +
@@ -659,6 +866,7 @@ async function salvarGruposBanco(sb, lojaId, grupos, dono) {
   }
 }
 async function salvarCardapioBanco(loja) {
+  $("#g-login").hidden = false; // mostra o login já; se houver sessão, troca pro painel
   const sb = B.supabase();
   if (estado.excluidos.itens.length) {
     const { error } = await sb.from("pedidos_itens")
@@ -715,7 +923,8 @@ async function enviarFoto(arquivo) {
     return null;
   }
   try {
-    const sb = B.supabase();
+    $("#g-login").hidden = false; // mostra o login já; se houver sessão, troca pro painel
+  const sb = B.supabase();
     const extensao = (arquivo.name.split(".").pop() || "jpg").toLowerCase();
     const caminho = estado.loja.slug + "/" + Date.now() + "-" +
       B.slugify(arquivo.name.replace(/\.[^.]+$/, "")) + "." + extensao;
@@ -736,6 +945,132 @@ const PAGAMENTOS_MODELO = [
   { id: "dinheiro", nome: "Dinheiro", detalhe: "Pagamento na entrega", pedeTroco: true },
   { id: "cartao", nome: "Cartão na entrega", detalhe: "Crédito ou débito na maquininha" }
 ];
+
+/* ---------- aba Layout ---------- */
+function desenharLayout() {
+  const loja = estado.loja;
+  const cores = loja.cores || (loja.cores = {});
+  const campoCor = (chave, rotulo) =>
+    '<label class="g-rotulo">' + rotulo + '<input type="color" value="' +
+    esc(cores[chave] || "#17100c") + '" data-lcor="' + chave + '"></label>';
+  const primeiros = [];
+  (loja.categorias || []).forEach(c => (c.itens || []).forEach(i => {
+    if (primeiros.length < 3) primeiros.push(i);
+  }));
+  $("#g-aba-layout").innerHTML =
+    '<div class="g-linha-topo"><h2>Layout do site</h2></div>' +
+    '<p class="g-ajuda" style="margin-bottom:14px">Nome, logo, capa e cores que o cliente vê. ' +
+    "O celular ao lado mostra como fica; toque em <strong>Salvar layout</strong> pra valer no site.</p>" +
+    '<div class="g-layout-grade"><div>' +
+    '<section class="g-categoria"><h3 style="margin-bottom:10px">Identidade</h3>' +
+      '<div class="g-grade2">' +
+        '<label class="g-rotulo">Nome da loja<input class="campo" value="' + esc(loja.nome) + '" data-lcampo="nome"></label>' +
+        '<label class="g-rotulo">Slogan<input class="campo" value="' + esc(loja.slogan || "") + '" data-lcampo="slogan"></label>' +
+      "</div>" +
+      '<div class="g-grade2" style="margin-top:10px">' +
+        '<label class="g-rotulo">Logo (endereço/URL)<span class="g-foto-linha">' +
+          '<input class="campo" value="' + esc(loja.logo || "") + '" data-lcampo="logo">' +
+          '<label class="g-upload">Enviar foto<input type="file" accept="image/*" data-upload-loja="logo" hidden></label></span></label>' +
+        '<label class="g-rotulo">Foto de capa (endereço/URL)<span class="g-foto-linha">' +
+          '<input class="campo" value="' + esc(loja.fotoCapa || "") + '" data-lcampo="fotoCapa">' +
+          '<label class="g-upload">Enviar foto<input type="file" accept="image/*" data-upload-loja="fotoCapa" hidden></label></span></label>' +
+      "</div>" +
+      '<div class="g-grade3" style="margin-top:10px">' +
+        campoCor("primaria", "Cor principal") +
+        campoCor("fundo", "Cor de fundo") +
+        campoCor("superficie", "Cor dos cartões") +
+      "</div>" +
+    "</section>" +
+    '<button type="button" class="botao-principal g-salvar" id="g-salvar-layout">' +
+      "<span>Salvar layout</span></button></div>" +
+    '<div class="g-preview" aria-hidden="true"><div class="g-preview-tela">' +
+      '<div class="g-preview-capa"' +
+        (loja.fotoCapa ? ' style="background-image:linear-gradient(rgba(20,8,45,.25),rgba(20,8,45,.65)),url(' + esc(fotoDaLoja(loja.fotoCapa)) + ')"' : "") + ">" +
+        (loja.logo ? '<img src="' + esc(fotoDaLoja(loja.logo)) + '" alt="">' : "") +
+        "<div><strong>" + esc(loja.nome || "Sua loja") + "</strong><small>" +
+        esc(loja.slogan || "Peça pelo site, sem baixar aplicativo") + "</small></div></div>" +
+      '<div class="g-preview-corpo">' +
+        (primeiros.length ? primeiros.map(i =>
+          '<div class="g-preview-item"><span class="g-preview-foto">' +
+          (i.foto ? '<img src="' + esc(fotoDaLoja(i.foto)) + '" alt="">'
+                  : esc((i.nome || "?").charAt(0))) + "</span><span style=\"flex:1\"><strong>" +
+          esc(i.nome || "Produto") + "</strong><br><small>" + moeda(i.preco) +
+          "</small></span></div>").join("")
+          : '<div class="g-preview-item">Seus produtos aparecem aqui</div>') +
+        '<div class="g-preview-botao">Ver cardápio e pedir</div>' +
+      "</div></div></div></div>";
+  ligarCamposLoja($("#g-aba-layout"), desenharLayout);
+  $("#g-salvar-layout").addEventListener("click", salvarLoja);
+}
+
+/* ---------- aba Vendas ---------- */
+function desenharVendas() {
+  const validos = estado.pedidos.filter(p => p.status !== "cancelado");
+  const hoje = new Date().toDateString();
+  const deHoje = validos.filter(p => new Date(p.data).toDateString() === hoje);
+  const soma = lista => lista.reduce((t, p) => t + Number(p.total || 0), 0);
+  const delivery = validos.filter(p => p.entrega);
+  const caixa = lerCaixa();
+  const porPagamento = {};
+  validos.forEach(p => {
+    const nome = p.pagamento || "Não informado";
+    porPagamento[nome] = porPagamento[nome] || { qtd: 0, total: 0 };
+    porPagamento[nome].qtd++; porPagamento[nome].total += Number(p.total || 0);
+  });
+  const itensVendidos = {};
+  validos.forEach(p => (p.itens || []).forEach(i => {
+    itensVendidos[i.nome] = (itensVendidos[i.nome] || 0) + Number(i.qtd || 1);
+  }));
+  const topItens = Object.entries(itensVendidos).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const maiorQtd = topItens.length ? topItens[0][1] : 1;
+  const kpi = (rotulo, valor, detalhe) =>
+    '<div class="g-kpi"><small>' + rotulo + "</small><strong>" + valor +
+    "</strong><span>" + detalhe + "</span></div>";
+  $("#g-aba-vendas").innerHTML =
+    '<div class="g-linha-topo"><h2>Vendas</h2>' +
+    '<button type="button" class="g-botao-claro" id="g-atualizar-vendas">' +
+    icone("atualizar") + "Atualizar</button></div>" +
+    '<div class="g-kpis">' +
+      kpi("Vendas de hoje", moeda(soma(deHoje)), deHoje.length + " pedido(s) hoje") +
+      kpi("Total no período", moeda(soma(validos)), validos.length + " pedido(s) carregados") +
+      kpi("Ticket médio", moeda(validos.length ? soma(validos) / validos.length : 0),
+          "por pedido válido") +
+      kpi("Caixa", caixa.aberto ? "Aberto" : "Fechado",
+          caixa.aberto ? "abriu com " + moeda(caixa.valorInicial) : "abra pelo menu lateral") +
+    "</div>" +
+    '<div class="g-grade2">' +
+    '<section class="g-categoria"><h3 style="margin-bottom:8px">Como os clientes pagam</h3>' +
+      '<div class="g-lista-vendas">' +
+      (Object.keys(porPagamento).length
+        ? Object.entries(porPagamento).sort((a, b) => b[1].total - a[1].total).map(([nome, v]) =>
+            '<div class="g-linha-venda"><span>' + esc(nome) + " <small>(" + v.qtd +
+            "x)</small></span><strong>" + moeda(v.total) + "</strong></div>").join("")
+        : '<p class="g-ajuda">Nenhuma venda ainda.</p>') +
+      "</div></section>" +
+    '<section class="g-categoria"><h3 style="margin-bottom:8px">Delivery x retirada</h3>' +
+      '<div class="g-lista-vendas">' +
+        '<div class="g-linha-venda"><span>Delivery</span><strong>' + delivery.length +
+          " pedido(s) • " + moeda(soma(delivery)) + "</strong></div>" +
+        '<div class="g-linha-venda"><span>Retirada no balcão</span><strong>' +
+          (validos.length - delivery.length) + " pedido(s) • " +
+          moeda(soma(validos.filter(p => !p.entrega))) + "</strong></div>" +
+        '<div class="g-linha-venda"><span>Cancelados</span><strong>' +
+          estado.pedidos.filter(p => p.status === "cancelado").length + "</strong></div>" +
+      "</div></section></div>" +
+    '<section class="g-categoria"><h3 style="margin-bottom:8px">Produtos mais vendidos</h3>' +
+      (topItens.length ? topItens.map(([nome, qtd]) =>
+        '<div style="margin-bottom:10px"><div class="g-linha-venda" style="border:0;padding:0">' +
+        "<span>" + esc(nome) + "</span><strong>" + qtd + "x</strong></div>" +
+        '<div class="g-barra"><i style="width:' + Math.round(qtd / maiorQtd * 100) + '%"></i></div></div>'
+        ).join("")
+        : '<p class="g-ajuda">Quando os pedidos chegarem, o ranking aparece aqui.</p>') +
+    "</section>";
+  $("#g-atualizar-vendas").addEventListener("click", async () => {
+    await abrirLoja(estado.loja.slug);
+    avisar("Vendas atualizadas ✓");
+  });
+}
+
 function desenharLoja() {
   const loja = estado.loja;
   loja.horarios = B.horariosPadrao(loja);
@@ -771,21 +1106,7 @@ function desenharLoja() {
       "</div>" +
       '<label class="g-rotulo" style="margin-top:10px">Endereço<input class="campo" value="' +
         esc(loja.endereco || "") + '" data-lcampo="endereco"></label>' +
-      '<div class="g-foto-linha" style="margin-top:10px">' +
-        '<label class="g-rotulo">Logo (URL)<input class="campo" value="' + esc(loja.logo || "") + '" data-lcampo="logo"></label>' +
-        '<label class="g-botao-claro" style="text-align:center;cursor:pointer">Enviar logo' +
-          '<input type="file" accept="image/*" hidden data-upload-loja="logo"></label></div>' +
-      '<div class="g-foto-linha" style="margin-top:10px">' +
-        '<label class="g-rotulo">Foto de capa (URL)<input class="campo" value="' + esc(loja.fotoCapa || "") + '" data-lcampo="fotoCapa"></label>' +
-        '<label class="g-botao-claro" style="text-align:center;cursor:pointer">Enviar capa' +
-          '<input type="file" accept="image/*" hidden data-upload-loja="fotoCapa"></label></div>' +
     "</section>" +
-    '<section class="g-categoria"><h3 style="margin-bottom:10px">Cores do site</h3>' +
-      '<div class="g-cores">' +
-        campoCor("fundo", "Fundo") + campoCor("superficie", "Cartões") +
-        campoCor("primaria", "Cor principal") + campoCor("secundaria", "Destaque") +
-        campoCor("creme", "Texto") + campoCor("textoSuave", "Texto suave") +
-      "</div></section>" +
     '<section class="g-categoria"><h3 style="margin-bottom:6px">Horário de funcionamento</h3>' +
       loja.horarios.map((h, i) =>
         '<div class="g-horario"><span class="dia">' + B.DIAS[h.dia] + "</span>" +
@@ -850,7 +1171,7 @@ function desenharLoja() {
           valorInput(loja.taxaServicoPix == null ? 1 : loja.taxaServicoPix) +
           '" data-lnumero="taxaServicoPix"></label>' +
       "</div>" +
-      '<p class="g-ajuda" style="margin-top:10px">⚠️ Só ligue depois de seguir o guia ' +
+      '<p class="g-ajuda" style="margin-top:10px">" + icone("alerta") + "Só ligue depois de seguir o guia ' +
       "(banco/PIX-ONLINE-GUIA.md): conta/aplicação no Mercado Pago, SQL do Pix, " +
       "secrets no Supabase e loja conectada. Ligar antes disso faz o site tentar o " +
       "QR Code, falhar e cair pro WhatsApp (o pedido não trava, mas a taxa entra no total). " +
@@ -861,7 +1182,11 @@ function desenharLoja() {
   ligarLoja();
 }
 function ligarLoja() {
-  const raiz = $("#g-aba-loja"), loja = estado.loja;
+  ligarCamposLoja($("#g-aba-loja"), desenharLoja);
+  $("#g-salvar-loja").addEventListener("click", salvarLoja);
+}
+function ligarCamposLoja(raiz, redesenhar) {
+  const loja = estado.loja;
   raiz.oninput = e => {
     const el = e.target;
     if (el.dataset.lcampo)
@@ -888,30 +1213,29 @@ function ligarLoja() {
     const remover = e.target.closest("[data-remover-bairro]");
     if (remover) {
       loja.bairrosEntrega.splice(+remover.dataset.removerBairro, 1);
-      desenharLoja();
+      redesenhar();
       return;
     }
     if (e.target.closest("#g-adicionar-bairro")) {
       if (!Array.isArray(loja.bairrosEntrega)) loja.bairrosEntrega = [];
       loja.bairrosEntrega.push({ bairro: "", taxa: 0 });
-      desenharLoja();
+      redesenhar();
       const campos = $$("[data-bcampo='bairro']", $("#g-aba-loja"));
       if (campos.length) campos[campos.length - 1].focus();
     }
   };
   raiz.onchange = async e => {
     const el = e.target;
-    if (el.dataset.hcampo === "fechado") desenharLoja();
+    if (el.dataset.hcampo === "fechado") redesenhar();
     if (el.dataset.uploadLoja && el.files && el.files[0]) {
       const url = await enviarFoto(el.files[0]);
       if (url) {
         loja[el.dataset.uploadLoja] = url;
-        desenharLoja();
+        redesenhar();
         avisar("Foto enviada ✓ Não esquece de salvar.");
       }
     }
   };
-  $("#g-salvar-loja").addEventListener("click", salvarLoja);
 }
 async function salvarLoja() {
   const loja = estado.loja;
@@ -966,7 +1290,7 @@ async function salvarLoja() {
 async function criarLojaNova() {
   const nome = prompt("Nome da loja nova:");
   if (!nome) return;
-  const slug = B.slugify(prompt("Endereço (slug) da loja:", B.slugify(nome)) || nome);
+  const slug = B.slugify(prompt("Endereço da loja (sem traços):", B.slugify(nome).replace(/-/g, "")) || nome).replace(/-/g, "");
   if (estado.lojas.some(l => l.slug === slug)) {
     avisar("Já existe uma loja com esse slug.");
     return;
@@ -1017,6 +1341,17 @@ async function iniciarPainel() {
     location.reload();
   });
   $("#g-entrar").addEventListener("click", entrar);
+  const btnGoogle = $("#g-entrar-google");
+  if (btnGoogle) btnGoogle.addEventListener("click", entrarComGoogle);
+  ligarCaixa();
+  $("#g-busca-menu").addEventListener("input", e => {
+    const termo = e.target.value.trim().toLowerCase()
+      .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    $$(".g-menu .g-aba").forEach(b => {
+      b.hidden = !!termo && !(b.dataset.busca || "").includes(termo) &&
+        !b.textContent.toLowerCase().includes(termo);
+    });
+  });
   $("#g-senha").addEventListener("keydown", e => { if (e.key === "Enter") entrar(); });
 
   if (estado.modo === "demo") {
@@ -1029,24 +1364,48 @@ async function iniciarPainel() {
         (slug === LOJA.slug ? LOJA.nome : slug) };
     });
     desenharSeletor();
-    $("#g-conteudo").hidden = false;
+    $("#g-app").hidden = false;
     await abrirLoja(B.slugPedido(LOJA));
     return;
   }
 
+  $("#g-login").hidden = false; // mostra o login já; se houver sessão, troca pro painel
   const sb = B.supabase();
   if (!sb) {
     $("#g-loja-nome").textContent =
       "Banco configurado, mas a biblioteca do Supabase não carregou. Confira a internet.";
     return;
   }
-  const { data } = await sb.auth.getSession();
+  let data = null;
+  try {
+    const resp = await Promise.race([
+      sb.auth.getSession(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("tempo esgotado")), 8000))
+    ]);
+    data = resp.data;
+  } catch (e) {
+    console.warn("Sessão não carregou:", e);
+  }
   if (data && data.session) {
     estado.usuario = data.session.user;
+    $("#g-login").hidden = true;
     await entrarComSessao();
   } else {
     $("#g-loja-nome").textContent = "Faça login pra gerenciar sua loja";
     $("#g-login").hidden = false;
+  }
+}
+async function entrarComGoogle() {
+  const erro = $("#g-login-erro");
+  erro.hidden = true;
+  const { error } = await B.supabase().auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: location.origin + location.pathname }
+  });
+  if (error) {
+    erro.textContent = "Login com Google ainda não está ativado. " +
+      "Entre com email e senha por enquanto.";
+    erro.hidden = false;
   }
 }
 async function entrar() {
@@ -1076,7 +1435,7 @@ async function entrarComSessao() {
       return;
     }
     desenharSeletor();
-    $("#g-conteudo").hidden = false;
+    $("#g-app").hidden = false;
     const slugInicial = estado.lojas.some(l => l.slug === B.slugPedido(LOJA))
       ? B.slugPedido(LOJA) : estado.lojas[0].slug;
     await abrirLoja(slugInicial);

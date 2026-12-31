@@ -351,8 +351,26 @@ function lojaAbertaAgora() {
   return LOJA.diasAbertos.includes(agora.getDay()) &&
     agora.getHours() >= LOJA.horaAbre && agora.getHours() < LOJA.horaFecha;
 }
-/* loja pausada pelo dono no painel: mostra o cardápio, não aceita pedido */
-function pedidosPausados() { return !!LOJA.fechadaManual; }
+/* loja fechada (pausada ou fora do horário): cardápio visível, sem comprar.
+   Se o dono ligou "aceitar fora do horário", só a pausa manual bloqueia. */
+function pedidosPausados() {
+  if (LOJA.fechadaManual) return true;
+  if (LOJA.aceitarForaDoHorario) return false;
+  return !lojaAbertaAgora();
+}
+function avisoLojaFechada() {
+  return LOJA.fechadaManual
+    ? "A loja pausou os pedidos no momento. O cardápio continua aqui pra você olhar."
+    : "A loja está fechada no momento. Você pode olhar o cardápio e pedir quando abrir" +
+      (LOJA.horarioTexto ? " (" + LOJA.horarioTexto + ")" : "") + ".";
+}
+
+
+function instagramLink() {
+  if (LOJA.instagramUrl) return LOJA.instagramUrl;
+  const handle = String(LOJA.instagram || "").replace(/^@/, "").trim();
+  return handle ? "https://www.instagram.com/" + handle + "/" : "#";
+}
 
 function montarHero() {
   document.title = LOJA.nome + " — Cardápio";
@@ -469,7 +487,7 @@ function cartaoItem(cat, item) {
     ? "<small>a partir de</small> " + moeda(precoMinimoItem(item))
     : moeda(item.preco);
   const desc = montavel
-    ? esc(cat.montador.nomeItem) + " • " + esc(cat.montador.detalhe)
+    ? esc((cat.montador && cat.montador.nomeItem) || item.nome) + ((cat.montador && cat.montador.detalhe) ? " • " + esc(cat.montador.detalhe) : "")
     : esc(item.descricao || (comOpcoes ? "Monte do seu jeito" : cat.nome));
   return '<button type="button" class="cartao" data-cat="' + esc(cat.id) + '" data-item="' + esc(item.id) + '">' +
     fotoOuInicial(item, "cartao-foto") +
@@ -495,7 +513,7 @@ function montarCardapio() {
     const itensVisiveis = cat.itens.filter(i => !i.pausado);
     if (!itensVisiveis.length) return;
     const desc = cat.descricao || (cat.tipo === "montavel"
-      ? esc(cat.montador.nomeItem) + " • " + esc(cat.montador.detalhe) + " • meio a meio pela média"
+      ? esc((cat.montador && cat.montador.nomeItem) || cat.nome) + ((cat.montador && cat.montador.detalhe) ? " • " + esc(cat.montador.detalhe) : "") + " • meio a meio pela média"
       : "");
     html += '<section class="secao" id="secao-' + esc(cat.id) + '" data-secao="' + esc(cat.id) + '">' +
       '<h2 class="secao-titulo">' + esc(cat.nome) + "</h2>" +
@@ -518,7 +536,7 @@ function ligarCardapio() {
     const btn = e.target.closest("[data-item]");
     if (!btn) return;
     if (pedidosPausados()) {
-      avisar("A loja pausou os pedidos no momento.");
+      avisar(avisoLojaFechada());
       return;
     }
     const cat = LOJA.categorias.find(c => c.id === btn.dataset.cat);
@@ -890,6 +908,7 @@ function desenharCheckout() {
       '<input class="campo" id="ck-nome" placeholder="Seu nome *" autocomplete="name">' +
       '<input class="campo" id="ck-whats" placeholder="Seu WhatsApp (85) 9....-.... *" inputmode="tel" autocomplete="tel">' +
     "</div>" +
+    '<p class="alerta-minimo" id="ck-cliente-salvo" hidden></p>' +
     '<span class="rotulo">Como quer receber?</span><div class="opcoes">' +
       '<button type="button" class="opcao' + (checkout.entrega ? " selecionada" : "") + '" data-receber="entrega">' +
         "<strong>🛵 Delivery</strong><small>" +
@@ -990,6 +1009,51 @@ function desenharCheckout() {
     desenharCheckout(); restaurarCheckout();
   });
   $("#ck-enviar").addEventListener("click", enviarPedido);
+  const salvo = clienteSalvo();
+  if (salvo.nome && !$("#ck-nome").value) $("#ck-nome").value = salvo.nome;
+  if (salvo.whats && !$("#ck-whats").value) $("#ck-whats").value = salvo.whats;
+  if (salvo.endereco && $("#ck-rua") && !$("#ck-rua").value)
+    $("#ck-rua").value = salvo.endereco.split(" - ")[0];
+  $("#ck-whats").addEventListener("change", e => buscarCliente(e.target.value));
+  $("#ck-whats").addEventListener("blur", e => buscarCliente(e.target.value));
+  if (salvo.whats) buscarCliente(salvo.whats);
+}
+
+/* cliente salvo: nome/WhatsApp/endereço ficam neste aparelho e,
+   com banco ligado, voltam pelo número em qualquer aparelho */
+const CHAVE_CLIENTE = "modelo-pedidos-cliente:" + (LOJA.slug || "");
+function clienteSalvo() {
+  try { return JSON.parse(localStorage.getItem(CHAVE_CLIENTE)) || {}; } catch (e) { return {}; }
+}
+function salvarCliente(dados) {
+  try { localStorage.setItem(CHAVE_CLIENTE, JSON.stringify(dados)); } catch (e) {}
+}
+let clienteBuscado = "";
+async function buscarCliente(whats) {
+  const digitos = String(whats || "").replace(/\D/g, "");
+  if (digitos.length < 10 || digitos === clienteBuscado) return;
+  clienteBuscado = digitos;
+  try {
+    const cli = await BancoPedidos.buscarClientePorWhatsapp(LOJA, digitos);
+    if (!cli || !cli.nome) return;
+    const nome = $("#ck-nome"); if (nome && !nome.value.trim()) nome.value = cli.nome;
+    const rua = $("#ck-rua");
+    if (rua && !rua.value.trim() && cli.endereco) rua.value = cli.endereco.split(" - ")[0];
+    if (cli.bairro && !checkout.bairro) {
+      checkout.bairro = cli.bairro;
+      guardarCheckout(); desenharCheckout(); restaurarCheckout();
+      const w = $("#ck-whats"); if (w) w.value = digitos;
+      const n = $("#ck-nome"); if (n && !n.value.trim()) n.value = cli.nome;
+    }
+    const box = $("#ck-cliente-salvo");
+    if (box && cli.pedidos && cli.pedidos.length) {
+      box.hidden = false;
+      box.innerHTML = "<strong>Oi, " + esc(cli.nome.split(" ")[0]) + "! Seus últimos pedidos aqui:</strong>" +
+        cli.pedidos.map(p => "<div>Pedido nº " + p.numero + " · " +
+          new Date(p.data).toLocaleDateString("pt-BR") + " · " + moeda(Number(p.total) || 0) + "</div>").join("");
+    }
+    salvarCliente({ nome: cli.nome, whats: digitos, endereco: cli.endereco || "", bairro: cli.bairro || "" });
+  } catch (e) { /* sem banco/SQL: segue normal */ }
 }
 
 /* guarda o que já foi digitado ao trocar entrega/pagamento */
@@ -1032,7 +1096,7 @@ async function enviarPedido() {
   else if (checkout.entrega && !bairro)
     faltando.push(entregaInfo.aCombinar ? "qual é o bairro" : "bairro");
   if (!carrinho.length) faltando.push("itens no pedido");
-  if (pedidosPausados()) faltando.push("a loja reabrir os pedidos (pausados no momento)");
+  if (pedidosPausados()) faltando.push("a loja abrir para fazer o pedido");
   if (subtotal() < LOJA.pedidoMinimo) faltando.push("atingir o pedido mínimo de " + moeda(LOJA.pedidoMinimo));
   if (faltando.length) {
     erro.textContent = "Falta preencher: " + faltando.join(", ") + ".";
@@ -1073,6 +1137,7 @@ async function enviarPedido() {
   if (!numero) numero = proximoNumero();
 
   salvarPedido(Object.assign({ numero }, pedidoBase));
+  salvarCliente({ nome, whats, endereco, bairro });
   carrinho = [];
   checkoutGuardado = {};
   checkout.bairro = "";
@@ -1232,10 +1297,30 @@ function desenharPedidos() {
   }).join("");
 }
 
+
+function mostrarLojaPausada() {
+  document.body.innerHTML =
+    '<main style="min-height:100vh;display:grid;place-items:center;background:#17102b;color:#f4efff;' +
+    'font-family:system-ui,sans-serif;text-align:center;padding:24px">' +
+    '<div><p style="font-size:28px;font-weight:800;margin:0">linke<span style="color:#b7e62e">aqui</span></p>' +
+    '<h1 style="font-size:22px;margin:18px 0 8px">Esta loja ainda não está no ar</h1>' +
+    '<p style="color:#c3b4e6;margin:0 0 22px">O endereço existe, mas a loja ainda está sendo montada ou está pausada.</p>' +
+    '<a href="https://www.linkeaqui.com.br" style="display:inline-block;background:#b7e62e;color:#17102b;' +
+    'font-weight:700;padding:12px 22px;border-radius:999px;text-decoration:none">Conhecer a LinkeAqui</a>' +
+    '<p style="color:#8f7fc0;font-size:13px;margin-top:26px">Feito por projetostv</p></div></main>';
+}
+
 /* ---------- início ---------- */
 async function iniciar() {
   try { await BancoPedidos.carregarLojaPublica(LOJA); }
-  catch (e) { console.warn("[modelo-pedidos] Usando dados do loja.js:", e); }
+  catch (e) {
+    console.warn("[modelo-pedidos] Loja não carregou:", e);
+    if (/não encontrada/i.test(String(e && e.message || e)) &&
+        /\.linkeaqui\.com\.br$/.test(location.hostname)) {
+      mostrarLojaPausada();
+      return;
+    }
+  }
   checkout.pagamento = (LOJA.pagamentos[0] || {}).id;
   aplicarCores();
   iniciarTema();

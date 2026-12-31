@@ -46,7 +46,12 @@ const BancoPedidos = (() => {
 
   function slugDaUrl() {
     try {
-      return new URLSearchParams(window.location.search).get("loja") || "";
+      const q = new URLSearchParams(window.location.search).get("loja");
+      if (q) return q;
+      const host = window.location.hostname;
+      const m = host.match(/^([a-z0-9-]+)\.linkeaqui\.com\.br$/);
+      if (m && !["www","gestao"].includes(m[1])) return m[1];
+      return "";
     } catch (e) { return ""; }
   }
   const slugPedido = lojaBase =>
@@ -124,6 +129,14 @@ const BancoPedidos = (() => {
     };
   }
 
+  /* foto salva com caminho relativo (ex.: fotos/logo.png) mora no
+     repositório da loja; no site central precisa do endereço completo */
+  function fotoAbsoluta(caminho, slug) {
+    const c = String(caminho || "");
+    if (!c || /^(https?:|data:|blob:)/.test(c)) return c;
+    return "https://projetostv.github.io/" + slug + "/" + c.replace(/^\//, "");
+  }
+
   function lojaDoBanco(linha, categorias, itens, grupos, opcoes) {
     const horarios = Array.isArray(linha.horarios) && linha.horarios.length
       ? linha.horarios : null;
@@ -136,8 +149,8 @@ const BancoPedidos = (() => {
       slug: linha.slug,
       nome: linha.nome,
       slogan: linha.slogan || "",
-      logo: linha.logo_url || "",
-      fotoCapa: linha.capa_url || "",
+      logo: fotoAbsoluta(linha.logo_url, linha.slug),
+      fotoCapa: fotoAbsoluta(linha.capa_url, linha.slug),
       instagram: linha.instagram || "",
       instagramUrl: linha.instagram_url || "",
       cores: linha.cores || {},
@@ -196,7 +209,7 @@ const BancoPedidos = (() => {
                   _id: item.id, id: item.slug || item.id, nome: item.nome,
                   descricao: item.descricao || "",
                   preco: Number(item.preco || 0),
-                  foto: item.foto_url || "",
+                  foto: fotoAbsoluta(item.foto_url, linha.slug),
                   destaque: !!item.destaque,
                   pausado: !!item.pausado
                 };
@@ -245,9 +258,16 @@ const BancoPedidos = (() => {
   }
 
   async function buscarLojaBanco(sb, slug) {
-    const { data: linha, error } = await sb.from("pedidos_lojas")
+    let { data: linha, error } = await sb.from("pedidos_lojas")
       .select("*").eq("slug", slug).eq("ativa", true).maybeSingle();
     if (error) throw error;
+    if (!linha) { // endereço sem traços: pizzariaocarioca casa com pizzaria-o-carioca
+      const todas = await sb.from("pedidos_lojas")
+        .select("*").eq("ativa", true);
+      if (todas.error) throw todas.error;
+      const semTracos = t => String(t || "").replace(/-/g, "");
+      linha = (todas.data || []).find(l => semTracos(l.slug) === semTracos(slug)) || null;
+    }
     if (!linha) throw new Error("Loja não encontrada no banco: " + slug);
     const [cats, itens, grupos, opcoes] = await Promise.all([
       sb.from("pedidos_categorias").select("*").eq("loja_id", linha.id),
@@ -288,7 +308,7 @@ const BancoPedidos = (() => {
         const loja = await Promise.race([
           buscarLojaBanco(sb, slug),
           new Promise((_, rejeitar) => setTimeout(
-            () => rejeitar(new Error("Banco demorou demais")), 6000))
+            () => rejeitar(new Error("Banco demorou demais")), 15000))
         ]);
         aplicarNaLoja(lojaBase, loja);
         return { fonte: "banco", slug };
@@ -296,7 +316,10 @@ const BancoPedidos = (() => {
         console.warn("[modelo-pedidos] Banco indisponível, usando loja.js/demo:", e);
       }
     }
-    const salva = slug ? lojaDemoSalva(slug) : null;
+    /* no endereço oficial da loja nunca cai pro demo local salvo
+       neste aparelho: ou vem do banco, ou mostra loja pausada */
+    const salva = (slug && !/\.linkeaqui\.com\.br$/.test(window.location.hostname))
+      ? lojaDemoSalva(slug) : null;
     if (salva && salva.categorias) {
       aplicarNaLoja(lojaBase, salva);
       return { fonte: "demo-local", slug };
@@ -384,13 +407,24 @@ const BancoPedidos = (() => {
     { id: "cancelado", nome: "Cancelado" }
   ];
 
+  async function buscarClientePorWhatsapp(loja, whatsapp) {
+    if (!configurado() || !loja._id) return null;
+    const sb = supabase();
+    if (!sb) return null;
+    const { data, error } = await sb.rpc("pedidos_cliente_por_whatsapp", {
+      p_loja_id: loja._id, p_whatsapp: whatsapp
+    });
+    if (error) throw error;
+    return data;
+  }
+
   return {
     configurado, supabase, slugify, slugPedido, slugDaUrl,
     chaveLojaDemo, chaveLojasDemo, chavePedidos, lerJSON, gravarJSON,
     horarioTextoDe, horariosPadrao, lojaDoBanco, linhaDaLoja,
     bairrosEntregaDe,
     buscarLojaBanco, lojaDemoSalva, salvarLojaDemo, slugsDemo,
-    carregarLojaPublica, gravarPedidoBanco, criarPagamentoPix,
+    carregarLojaPublica, gravarPedidoBanco, buscarClientePorWhatsapp, criarPagamentoPix,
     statusPagamentoPix, semColunasPix, erroColunaPix, STATUS, DIAS
   };
 })();

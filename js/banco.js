@@ -23,7 +23,9 @@ const BancoPedidos = (() => {
     if (cliente) return cliente;
     if (typeof window === "undefined" || !window.supabase ||
         !window.supabase.createClient) return null;
-    cliente = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+    cliente = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
+      auth: { lock: async (nome, tempo, fn) => fn() }
+    });
     return cliente;
   }
 
@@ -281,7 +283,13 @@ const BancoPedidos = (() => {
       try {
         const sb = supabase();
         if (!sb) throw new Error("Biblioteca do Supabase não carregou");
-        const loja = await buscarLojaBanco(sb, slug);
+        /* limite de espera: se o banco travar, o cardápio abre
+           com os dados do loja.js em vez de ficar em branco */
+        const loja = await Promise.race([
+          buscarLojaBanco(sb, slug),
+          new Promise((_, rejeitar) => setTimeout(
+            () => rejeitar(new Error("Banco demorou demais")), 6000))
+        ]);
         aplicarNaLoja(lojaBase, loja);
         return { fonte: "banco", slug };
       } catch (e) {
